@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.0** · [Download V1.0 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.0/lingtu-tiktok-carousel-V1.0.zip?download=pass-go)
+**Current version V1.0** · [Download V1.0 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.0/lingtu-tiktok-carousel-V1.0.zip?download=gpt-subscription)
 
 Give Codex a reference TikTok photo post, your own product photos, and the number of carousels you want. You can create shoppable photo posts in batches for your own TikTok Shop, track generation in the local workbench, choose covers, and approve finished carousels.
 
@@ -82,4 +82,4 @@ For help, contact the Lingtu AI team on WeChat at `yh8000m`.
 1. [Lingtu AI Directory (LINK2.cn)](https://link2.cn/) brings together Lingtu’s own tools to help cross-border sellers find useful AI tools and work more efficiently.
 2. [Lingtu AI](https://ailingtu.com/)
 3. [Lingtu Creation](https://create.ailingtu.cn/)
-4. [Pass Go](https://passgo.me/)
+4. [Pass Go - GPT Subscription Service](https://passgo.me/)

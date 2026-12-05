@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**当前版本 V1.0** · [下载 V1.0 ZIP（含 Demo）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.0/lingtu-tiktok-carousel-V1.0.zip?download=pass-go)
+**当前版本 V1.0** · [下载 V1.0 ZIP（含 Demo）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.0/lingtu-tiktok-carousel-V1.0.zip?download=gpt-subscription)
 
 给 Codex 一条 TikTok 图文案例、自己的商品照片和目标套数，就能批量制作适合自家店铺的带货图文。你可以在本地工作台查看进度、挑选首图和确认成品。
 
@@ -88,4 +88,4 @@ AGPL-3.0 对本项目源代码的授权不包含对「灵途」名称、Logo 等
 1. [灵途 AI 导航（LINK2.cn）](https://link2.cn/) 汇集灵途自营跨境工具，帮助跨境从业者更快找到合适的 AI 工具，提高日常运营效率。
 2. [灵途 AI](https://ailingtu.com/)
 3. [灵途创作](https://create.ailingtu.cn/)
-4. [Pass Go](https://passgo.me/)
+4. [Pass Go - GPT 订阅服务](https://passgo.me/)
