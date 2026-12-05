@@ -1,4 +1,4 @@
-# Lingtu Carousel · 灵途 TikTok 图文批量复刻
+# Lingtu TikTok Carousel · 灵途 TikTok 图文批量复刻
 
 **当前版本 V1.0**
 
