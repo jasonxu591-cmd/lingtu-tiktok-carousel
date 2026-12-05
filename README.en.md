@@ -29,6 +29,34 @@ To make your own carousel, create a folder for your product under `产品素材/
 
 You can also run `python3 dashboard/start_web.py` from the project folder and open the [local workbench](http://127.0.0.1:47321/). Your product photos and exported files are stored on your computer.
 
+## Install the Lingtu CLI
+
+The workbench checks for the CLI when the page opens. If the top-right status shows **未安装** (Not installed) or **需升级** (Update required), select **安装指引** (Installation guide).
+
+1. With Python 3.9+ and OpenSSL 3+ available, run the bundled installer from the project folder.
+
+   ```sh
+   python3 .agents/skills/lingtu-content-inspiration/scripts/setup_cli.py --ensure --capability inspiration --require-command auth status
+   ```
+
+2. Replace `<CLI path>` with the value of the `cli` field from the installer output. Run the command and follow the browser prompts to authorize Lingtu Creation.
+
+   ```sh
+   "<CLI path>" login --system create
+   ```
+
+3. Return to the workbench and select **重新检测** (Check again), or click the CLI status to refresh.
+
+## Update the bundled skill
+
+Run the following command from the project folder to fetch the latest signed CLI release in a temporary directory and import compatible files from its bundled skill.
+
+```sh
+python3 scripts/upgrade_project_skill.py
+```
+
+Add `--dry-run` to preview changes, or pass `--cli /absolute/path/to/lingtu` to export from a particular CLI. The command preserves the project’s skill entry point, cover selection, continuation, and workbench integration. It lists upstream changes that need to be merged manually and stops before writing if a file it would update has uncommitted changes.
+
 ## Open-source license
 
 The source code is available under the [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE). Merchants can download and run the workflow locally to create and publish shoppable TikTok photo posts for their own stores.

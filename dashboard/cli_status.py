@@ -41,9 +41,11 @@ def read_cli_status():
     if state != "ready" or not isinstance(cli, str) or not Path(cli).is_absolute():
         return {"state": "unavailable"}
 
-    auth = cli_data(cli, "auth", "status", "--system", "create", "--verify")
+    auth_command = ("auth", "status", "--system", "create")
+    auth = cli_data(cli, *auth_command)
     if auth.get("configured") is False:
         return {"state": "signed_out"}
+    auth = cli_data(cli, *auth_command, "--verify")
     if auth.get("verified") is not True:
         return {"state": "unverified"}
 
