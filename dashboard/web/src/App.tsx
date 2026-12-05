@@ -1,0 +1,198 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import useSWR from "swr"
+import {
+  ArrowUpToLine,
+  CircleAlert,
+  LoaderCircle,
+  RefreshCw,
+} from "lucide-react"
+import { CliStatus } from "./CliStatus"
+import { Library } from "./Library"
+import { Progress } from "./Progress"
+import { SeriesDialog } from "./SeriesDialog"
+import { displayTime, type Board } from "./data"
+
+type View = "library" | "progress"
+
+function locationView(): View | null {
+  const hash = window.location.hash.slice(1)
+  return hash === "library" || hash === "progress"
+    ? hash : null
+}
+
+async function fetchBoard(url: string): Promise<Board> {
+  const response = await fetch(url, { cache: "no-store" })
+  if (!response.ok) throw new Error(`看板读取失败（${response.status}）`)
+  return response.json()
+}
+
+export function App() {
+  const { data: board, error: syncError, isValidating: refreshing, mutate } = useSWR<Board, Error>(
+    "/api/board",
+    fetchBoard,
+    {
+      refreshInterval: 3000,
+      errorRetryInterval: 3000,
+      focusThrottleInterval: 0,
+      dedupingInterval: 0,
+    }
+  )
+  const [view, setView] = useState<View | null>(locationView)
+  const [product, setProduct] = useState("")
+  const [selected, setSelected] = useState<string | null>(null)
+  const [showBackToTop, setShowBackToTop] = useState(false)
+
+  const headerRef = useRef<HTMLElement>(null)
+
+  useLayoutEffect(() => {
+    const header = headerRef.current
+    const workbench = header?.parentElement
+    if (!header || !workbench) return
+
+    const update = () => workbench.style.setProperty("--site-header-height", `${header.getBoundingClientRect().height}px`)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(header, { box: "border-box" })
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const change = () => {
+      setView(locationView() ?? "library")
+      setSelected(null)
+    }
+    window.addEventListener("hashchange", change)
+    return () => window.removeEventListener("hashchange", change)
+  }, [])
+
+  const series = useMemo(() => board?.series.filter((item) => item.status !== "trashed") ?? [], [board])
+  const delivered = useMemo(() => series.filter((item) => item.status === "delivered"), [series])
+  const progress = useMemo(() => series.filter((item) => !item.progressHidden), [series])
+  const activeCount = series.length - delivered.length
+  const activeView = view ?? (activeCount > 0 ? "progress" : "library")
+  useEffect(() => {
+    const update = () => setShowBackToTop(window.scrollY >= 120)
+    update()
+    window.addEventListener("scroll", update, { passive: true })
+    return () => window.removeEventListener("scroll", update)
+  }, [])
+
+  // Choose the initial tab once so it stays stable as series start or finish.
+  useEffect(() => {
+    if (board && view === null) setView(activeView)
+  }, [activeView, board, view])
+
+  const selectedSeries = series.find((item) => selected === item.id)
+  const selectedSource = selectedSeries && (
+    board?.batches.find((batch) => batch.id === selectedSeries.batchId)?.source ||
+    board?.batches.find((batch) => batch.seriesIds.includes(selectedSeries.id))?.source
+  )
+  const library = activeView === "library"
+  const refresh = () => { void mutate() }
+  function go(next: View, filter?: string) {
+    setView(next)
+    setSelected(null)
+    if (filter !== undefined) setProduct(filter)
+    if (locationView() !== next) {
+      window.location.hash = next
+      window.scrollTo(0, 0)
+    }
+  }
+  return (
+    <div className="workbench min-h-svh">
+      <header className="site-header" ref={headerRef}>
+        <div className="header-inner">
+          <div className="brand">
+            <img src="/painter.png" alt="" width="42" height="42" />
+            <span className="brand-name">
+              灵途复刻
+              <span className="brand-badge">图文</span>
+            </span>
+          </div>
+          <nav className="main-nav" aria-label="工作台导航">
+            <button
+              className="nav-item"
+              aria-current={activeView === "progress" ? "page" : undefined}
+              onClick={() => go("progress")}
+            >
+              生成进度
+              {activeCount > 0 && <span className="nav-count">{activeCount}</span>}
+            </button>
+            <button
+              className="nav-item"
+              aria-current={library ? "page" : undefined}
+              onClick={() => go("library", "")}
+            >
+              成品库
+            </button>
+          </nav>
+          <div className="header-actions">
+            <div className="sync">
+              <span className={"signal" + (syncError ? " offline" : !board ? " connecting" : "")} />
+              <span className="sync-label">
+                {syncError ? "同步中断" : board ? "已同步 " + displayTime(board.syncedAt) : "正在连接"}
+              </span>
+              <button className="icon-btn" title="立即刷新" aria-label="立即刷新" onClick={refresh}>
+                <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
+              </button>
+            </div>
+            <CliStatus />
+          </div>
+        </div>
+      </header>
+      <main>
+        <div className="main-inner">
+          {syncError && (
+            <div className="alert flex items-center gap-2" role="alert">
+              <CircleAlert size={18} />
+              <span>
+                {board
+                  ? "同步暂时中断，当前显示上次读取的数据。"
+                  : "无法读取本地看板，请确认本地服务正在运行。"}
+              </span>
+              <button onClick={refresh}>重试</button>
+            </div>
+          )}
+          {!board && !syncError && (
+            <div className="empty">
+              <LoaderCircle className="animate-spin" size={28} />
+              <p>正在读取图文记录</p>
+            </div>
+          )}
+          {board &&
+            (library ? (
+              <Library
+                series={delivered}
+                products={board.products}
+                product={product}
+                onProduct={setProduct}
+                onSelect={setSelected}
+                onBoardChange={(next) => { void mutate(next, { revalidate: false }) }}
+              />
+            ) : (
+              <Progress series={progress} onSelect={setSelected}
+                onBoardChange={(next) => { void mutate(next, { revalidate: false }) }} />
+            ))}
+        </div>
+      </main>
+      {showBackToTop && (
+        <button
+          type="button"
+          className="back-to-top"
+          aria-label="返回顶部"
+          title="返回顶部"
+          onClick={() => window.scrollTo({
+            top: 0,
+            behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+          })}
+        >
+          <ArrowUpToLine size={19} aria-hidden="true" />
+        </button>
+      )}
+      {selectedSeries && (
+        <SeriesDialog key={selectedSeries.id} series={selectedSeries} source={selectedSource}
+          onClose={() => setSelected(null)} onBoardChange={(next) => { void mutate(next, { revalidate: false }) }} />
+      )}
+    </div>
+  )
+}
