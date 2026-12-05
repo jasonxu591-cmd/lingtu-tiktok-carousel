@@ -1,5 +1,7 @@
 # Lingtu TikTok Carousel · 灵途 TikTok 图文批量复刻
 
+简体中文 · [English](README.en.md)
+
 **当前版本 V1.0**
 
 给 Codex 一条 TikTok 图文案例、自己的商品照片和目标套数，就能批量制作适合自家店铺的带货图文。你可以在本地工作台查看进度、挑选首图和确认成品。

@@ -1,0 +1,44 @@
+# Lingtu TikTok Carousel
+
+[简体中文](README.md) · English
+
+**Current version V1.0**
+
+Give Codex a reference TikTok photo post, your own product photos, and the number of carousels you want. You can create shoppable photo posts in batches for your own TikTok Shop, track generation in the local workbench, choose covers, and approve finished carousels.
+
+![Lingtu workbench showing cover inspiration, cover examples, generation progress, the finished carousel library, and the product library](docs/images/workbench-preview.png)
+
+*The screenshot shows the latest workbench with demo data. The V1.0 download includes generation progress and the finished carousel library.*
+
+![Finished carousel library showing three English TikTok covers with page counts](docs/images/library-preview.png)
+
+The screenshots show sample products and English covers so you can see what a finished carousel looks like. The photos are by [John Beans (My Friends Coffee)](https://myfriendscoffee.com/) and used under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). The photos were cropped, and sample text was added to the finished covers. [Breakfast coffee](https://www.flickr.com/photos/147592390@N06/33766651878) · [Blue ceramic mug](https://www.flickr.com/photos/147592390@N06/33722985118) · [Weekend coffee corner](https://www.flickr.com/photos/147592390@N06/33722983548)
+
+## Quick start
+
+1. Download the project and open its folder in Codex. You’ll need Python 3.9 or later. On macOS, the local workbench also requires Node.js 22.12 or later and npm.
+2. Put your product photos in `产品素材/<product-name>/`. Paste the reference link into Codex and say, for example, “Use this post as a reference to make three English photo carousels for my US TikTok Shop. My product photos are in `产品素材/<product-name>/`.”
+3. On first use, follow Codex’s prompts to install the Lingtu CLI, sign in with your Lingtu account, and select a creation workspace you have access to.
+4. Ask Codex to open the workbench. Choose a cover once the options are ready. When the whole carousel is complete, select **确认交付** (Confirm delivery). Each set includes sequentially numbered JPGs and a posting plan (`发布计划.md`). By default, exports are saved under `交付内容/<product-name>/<date>/`.
+
+You can also run `python3 dashboard/start_web.py` from the project folder and open the [local workbench](http://127.0.0.1:47321/). Your product photos and exported files are stored on your computer.
+
+## Open-source license
+
+The source code is available under the [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE). Merchants can download and run the workflow locally to create and publish shoppable TikTok photo posts for their own stores.
+
+When distributing the original or a modified version, keep the existing copyright and license notices and provide the corresponding source code as required by AGPL-3.0. When distributing a modified version, clearly mark the changes and their dates and distribute it under the same license. If users interact with a modified version over a network, prominently offer them free access to the corresponding source code.
+
+### Lingtu branding
+
+Trademark rights in the Lingtu name, logo, and other brand identifiers are reserved. You may credit the original project. Obtain authorization before presenting a modified version as an official Lingtu release or implying official endorsement.
+
+## Contact
+
+For help, contact the Lingtu AI team on WeChat at `yh8000m`.
+
+<img src="docs/images/wechat-qr.png" width="220" alt="WeChat QR code for the Lingtu AI team">
+
+- [Lingtu AI](https://ailingtu.com/)
+- [Lingtu Creation](https://create.ailingtu.cn/)
+- [Lingtu AI Directory (LINK2.cn)](https://link2.cn/) brings together Lingtu’s own tools for cross-border sellers so they can find useful AI tools and work more efficiently.
