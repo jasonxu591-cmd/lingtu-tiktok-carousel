@@ -38,6 +38,11 @@ def required_text(data, fields):
         require(isinstance(data.get(field), str) and data[field].strip(), f"缺少 {field}")
 
 
+def validate_publication(publication):
+    require(re.findall(r"^## (.+)$", publication, re.M) == ["购物车标题", "发布内容"] and
+            publication.partition("## 发布内容")[2].strip(), "发布计划须包含购物车标题和发布内容")
+
+
 def put_new(path, data):
     require(not path.exists() and not path.is_symlink(), f"记录已存在：{path.name}")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -509,8 +514,7 @@ class Production:
         publication = None
         if not preview:
             publication = Path(data["publication"]).read_text(encoding="utf-8")
-            require(re.findall(r"^## (.+)$", publication, re.M) == ["购物车标题", "发布内容"] and
-                    publication.partition("## 发布内容")[2].strip(), "发布计划须包含购物车标题和发布内容")
+            validate_publication(publication)
         output = self.root / "previews" / work["id"] if preview else Path(work["outputDir"])
         if work["test"] and not preview:
             require(self.root / "test-deliveries" in output.parents, "测试作品须交付到 test-deliveries 内的独立目录")

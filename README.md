@@ -2,17 +2,13 @@
 
 简体中文 · [English](README.en.md)
 
-**当前版本 V1.0** · [下载 V1.0 ZIP（含 Demo）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.0/lingtu-tiktok-carousel-V1.0.zip?download=gpt-subscription)
+**当前版本 V1.1** · [下载 V1.1 ZIP（含 Demo）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.1/lingtu-tiktok-carousel-V1.1.zip?download=gpt-subscription)
 
 给 Codex 一条 TikTok 图文案例、自己的商品照片和目标套数，就能批量制作适合自家店铺的带货图文。你可以在本地工作台查看进度、挑选首图和确认成品。
 
-![灵途复刻工作台，顶部显示封面灵感、封面示例、生成进度、成品库和产品库](docs/images/workbench-preview.png)
+![公开版工作台导航包含生成进度、成品库和产品库](docs/images/workbench-preview.png)
 
-*最新版工作台界面预览，使用演示数据。V1.0 下载包提供生成进度和成品库。*
-
-![成品库展示三套英文 TikTok 图文的竖版封面和页数](docs/images/library-preview.png)
-
-截图里的商品照片和英文封面用于展示成品效果。示例照片由 [John Beans（My Friends Coffee）](https://myfriendscoffee.com/) 拍摄，按 [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) 使用，已裁切，成品库封面加了示例文案。 [早餐搭配](https://www.flickr.com/photos/147592390@N06/33766651878) · [蓝釉咖啡杯](https://www.flickr.com/photos/147592390@N06/33722985118) · [周末咖啡角](https://www.flickr.com/photos/147592390@N06/33722983548)
+演示照片由 John Beans（My Friends Coffee）拍摄，已裁切并叠加示例文案。 [原始照片](https://www.flickr.com/photos/147592390@N06/33766651878) · [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
 
 ## 先看一套示例
 
@@ -24,7 +20,7 @@
   <img src="交付内容/示例-白瓷咖啡杯/2026-12-05/2026-12-05-Morning-Coffee-01/03.jpg" width="31%" alt="第 3 张搭配页：Make it a ritual">
 </p>
 
-制作自己的图文时，在 `产品素材/` 下新建一个以你的商品命名的文件夹，放入自己的照片。成品确认交付后会保存到 `交付内容/`。
+制作自己的图文时，在 `产品素材/` 下新建一个以你的商品命名的文件夹，放入自己的照片。对 Codex 说「整理产品素材」，即可初始化图库或给现有图库补图，在工作台的「产品库」查看选图和页面用途。成品确认交付后会保存到 `交付内容/`。
 
 ## 快速开始
 

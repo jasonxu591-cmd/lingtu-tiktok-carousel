@@ -8,15 +8,18 @@ import {
 } from "lucide-react"
 import { CliStatus } from "./CliStatus"
 import { Library } from "./Library"
+import { ProductLibrary } from "./ProductLibrary"
 import { Progress } from "./Progress"
 import { SeriesDialog } from "./SeriesDialog"
 import { displayTime, type Board } from "./data"
 
-type View = "library" | "progress"
+type View = "library" | "progress" | "product-library"
+
+const localWorkbenchUrl = import.meta.env.DEV ? import.meta.env.VITE_LOCAL_WORKBENCH_URL : undefined
 
 function locationView(): View | null {
   const hash = window.location.hash.slice(1)
-  return hash === "library" || hash === "progress"
+  return hash === "library" || hash === "progress" || hash === "product-library"
     ? hash : null
 }
 
@@ -71,11 +74,12 @@ export function App() {
   const activeCount = series.length - delivered.length
   const activeView = view ?? (activeCount > 0 ? "progress" : "library")
   useEffect(() => {
-    const update = () => setShowBackToTop(window.scrollY >= 120)
+    const threshold = activeView === "progress" || activeView === "library" ? 120 : 320
+    const update = () => setShowBackToTop(window.scrollY >= threshold)
     update()
     window.addEventListener("scroll", update, { passive: true })
     return () => window.removeEventListener("scroll", update)
-  }, [])
+  }, [activeView])
 
   // Choose the initial tab once so it stays stable as series start or finish.
   useEffect(() => {
@@ -87,6 +91,7 @@ export function App() {
     board?.batches.find((batch) => batch.id === selectedSeries.batchId)?.source ||
     board?.batches.find((batch) => batch.seriesIds.includes(selectedSeries.id))?.source
   )
+  const productLibrary = activeView === "product-library"
   const library = activeView === "library"
   const refresh = () => { void mutate() }
   function go(next: View, filter?: string) {
@@ -98,17 +103,23 @@ export function App() {
       window.scrollTo(0, 0)
     }
   }
+  const brand = (
+    <>
+      <img src="/painter.png" alt="" width="42" height="42" />
+      <span className="brand-name">
+        灵途复刻
+        <span className="brand-badge">图文</span>
+      </span>
+    </>
+  )
+
   return (
     <div className="workbench min-h-svh">
       <header className="site-header" ref={headerRef}>
         <div className="header-inner">
-          <div className="brand">
-            <img src="/painter.png" alt="" width="42" height="42" />
-            <span className="brand-name">
-              灵途复刻
-              <span className="brand-badge">图文</span>
-            </span>
-          </div>
+          {localWorkbenchUrl
+            ? <a className="brand" href={localWorkbenchUrl}>{brand}</a>
+            : <div className="brand">{brand}</div>}
           <nav className="main-nav" aria-label="工作台导航">
             <button
               className="nav-item"
@@ -125,55 +136,68 @@ export function App() {
             >
               成品库
             </button>
+            <button
+              className="nav-item"
+              aria-current={productLibrary ? "page" : undefined}
+              onClick={() => go("product-library")}
+            >
+              产品库
+            </button>
           </nav>
           <div className="header-actions">
-            <div className="sync">
-              <span className={"signal" + (syncError ? " offline" : !board ? " connecting" : "")} />
-              <span className="sync-label">
-                {syncError ? "同步中断" : board ? "已同步 " + displayTime(board.syncedAt) : "正在连接"}
-              </span>
-              <button className="icon-btn" title="立即刷新" aria-label="立即刷新" onClick={refresh}>
-                <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
-              </button>
-            </div>
+            {!productLibrary && (
+              <div className="sync">
+                <span className={"signal" + (syncError ? " offline" : !board ? " connecting" : "")} />
+                <span className="sync-label">
+                  {syncError ? "同步中断" : board ? "已同步 " + displayTime(board.syncedAt) : "正在连接"}
+                </span>
+                <button className="icon-btn" title="立即刷新" aria-label="立即刷新" onClick={refresh}>
+                  <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
+                </button>
+              </div>
+            )}
             <CliStatus />
           </div>
         </div>
       </header>
-      <main>
-        <div className="main-inner">
-          {syncError && (
-            <div className="alert flex items-center gap-2" role="alert">
-              <CircleAlert size={18} />
-              <span>
-                {board
-                  ? "同步暂时中断，当前显示上次读取的数据。"
-                  : "无法读取本地看板，请确认本地服务正在运行。"}
-              </span>
-              <button onClick={refresh}>重试</button>
-            </div>
-          )}
-          {!board && !syncError && (
-            <div className="empty">
-              <LoaderCircle className="animate-spin" size={28} />
-              <p>正在读取图文记录</p>
-            </div>
-          )}
-          {board &&
-            (library ? (
-              <Library
-                series={delivered}
-                products={board.products}
-                product={product}
-                onProduct={setProduct}
-                onSelect={setSelected}
-                onBoardChange={(next) => { void mutate(next, { revalidate: false }) }}
-              />
-            ) : (
-              <Progress series={progress} onSelect={setSelected}
-                onBoardChange={(next) => { void mutate(next, { revalidate: false }) }} />
-            ))}
-        </div>
+      <main aria-label={productLibrary ? "产品库" : undefined}>
+        {productLibrary ? (
+          <ProductLibrary />
+        ) : (
+          <div className="main-inner">
+            {syncError && (
+              <div className="alert flex items-center gap-2" role="alert">
+                <CircleAlert size={18} />
+                <span>
+                  {board
+                    ? "同步暂时中断，当前显示上次读取的数据。"
+                    : "无法读取本地看板，请确认本地服务正在运行。"}
+                </span>
+                <button onClick={refresh}>重试</button>
+              </div>
+            )}
+            {!board && !syncError && (
+              <div className="empty">
+                <LoaderCircle className="animate-spin" size={28} />
+                <p>正在读取图文记录</p>
+              </div>
+            )}
+            {board &&
+              (library ? (
+                <Library
+                  series={delivered}
+                  products={board.products}
+                  product={product}
+                  onProduct={setProduct}
+                  onSelect={setSelected}
+                  onBoardChange={(next) => { void mutate(next, { revalidate: false }) }}
+                />
+              ) : (
+                <Progress series={progress} onSelect={setSelected}
+                  onBoardChange={(next) => { void mutate(next, { revalidate: false }) }} />
+              ))}
+          </div>
+        )}
       </main>
       {showBackToTop && (
         <button

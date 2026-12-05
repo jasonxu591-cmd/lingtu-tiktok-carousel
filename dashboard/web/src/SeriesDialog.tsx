@@ -8,11 +8,14 @@ import {
   FolderOpen,
   ImageOff,
   LoaderCircle,
+  Pencil,
   X,
 } from "lucide-react"
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { displayTime, imageUrl, pageLabel, productName, progressLabel, progressStage, seriesUrl, type Board, type Series } from "./data"
+
+type Publication = { text: string; version: string; editable: boolean }
 
 export function SeriesDialog({ series, source, onClose, onBoardChange }: {
   series: Series
@@ -23,7 +26,9 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
   const ref = useRef<HTMLDialogElement>(null)
   const [index, setIndex] = useState(0)
   const [tab, setTab] = useState<"pages" | "plan">("pages")
-  const [plan, setPlan] = useState<string | null>(null)
+  const [plan, setPlan] = useState<Publication | null>(null)
+  const [planEdit, setPlanEdit] = useState<{ text: string; version: string } | null>(null)
+  const [planSaved, setPlanSaved] = useState(false)
   const [planError, setPlanError] = useState(false)
   const [retry, setRetry] = useState(0)
   const [message, setMessage] = useState("")
@@ -37,6 +42,7 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
   const stage = progressStage(series)
   const [broken, setBroken] = useState("")
   const full = current?.image ? imageUrl(series, current) : ""
+  const canOpenPlan = series.publication || Boolean(series.reviewToken)
   useEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
@@ -48,20 +54,49 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
     }
   }, [])
   useEffect(() => {
-    if (tab !== "plan" || !series.publication) return
+    if (tab !== "plan" || !canOpenPlan) return
     const controller = new AbortController()
     setPlanError(false)
     fetch(seriesUrl(series.id) + "/publication", { signal: controller.signal })
       .then(async (r) => {
         if (!r.ok) throw Error()
         const body = await r.json()
-        if (!controller.signal.aborted) setPlan(body.text)
+        if (!controller.signal.aborted) setPlan(body)
       })
       .catch(() => {
         if (!controller.signal.aborted) setPlanError(true)
       })
     return () => controller.abort()
-  }, [tab, series.id, series.publication, series.updatedAt, retry])
+  }, [tab, series.id, canOpenPlan, series.updatedAt, series.reviewToken, retry])
+  function close() {
+    if (!saving && (!planEdit || window.confirm("关闭后，本次未保存的发布计划修改会丢失。确定关闭？"))) onClose()
+  }
+  async function savePlan() {
+    if (!planEdit || saving) return
+    setSaving(true)
+    setMessage("")
+    try {
+      const response = await fetch(seriesUrl(series.id) + "/publication", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(planEdit),
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        setMessage(typeof result.detail === "string" ? result.detail : "保存失败，请重试。")
+        return
+      }
+      onBoardChange(result)
+      setPlanEdit(null)
+      setPlan(null)
+      setPlanSaved(true)
+      setRetry((value) => value + 1)
+    } catch {
+      setMessage("暂时无法确认保存结果，请重新打开发布计划核对。")
+    } finally {
+      setSaving(false)
+    }
+  }
   async function openFolder() {
     setMessage("")
     try {
@@ -73,14 +108,14 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
   }
   async function copyPlan() {
     try {
-      await navigator.clipboard.writeText(plan ?? "")
+      await navigator.clipboard.writeText(plan?.text ?? "")
       setCopied(true)
     } catch {
       setMessage("复制失败，可选中发布计划正文后复制。")
     }
   }
   async function confirm(action: "deliver" | "revise" | "discard") {
-    if (!series.reviewToken || saving) return
+    if (!series.reviewToken || saving || planEdit) return
     setSaving(true)
     setMessage("")
     try {
@@ -121,13 +156,13 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
       className="detail-dialog"
       onCancel={(e) => {
         e.preventDefault()
-        onClose()
+        close()
       }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose()
+        if (e.target === ref.current) close()
       }}
       onKeyDown={(e) => {
-        if (e.altKey || e.ctrlKey || e.metaKey || !pages.length) return
+        if (e.target instanceof HTMLTextAreaElement || e.altKey || e.ctrlKey || e.metaKey || !pages.length) return
         if (e.key === "ArrowLeft") {
           e.preventDefault()
           move(-1)
@@ -153,7 +188,7 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
             </p>
             <h2 id="detail-title">{series.name}</h2>
           </div>
-          <button className="icon-btn close-btn" onClick={onClose} aria-label="关闭详情" autoFocus>
+          <button className="icon-btn close-btn" onClick={close} aria-label="关闭详情" autoFocus>
             <X size={21} />
           </button>
         </header>
@@ -237,7 +272,23 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
                     </button>
                   ))}
                 </>
-              ) : !series.publication ? (
+              ) : planEdit ? (
+                <form className="publication-editor" onSubmit={(event) => { event.preventDefault(); void savePlan() }}>
+                  <label htmlFor="publication-edit">发布计划（Markdown）</label>
+                  <textarea id="publication-edit" rows={12} value={planEdit.text} maxLength={100000} disabled={saving}
+                    onChange={(event) => setPlanEdit({ ...planEdit, text: event.target.value })} autoFocus />
+                  <div className="review-buttons">
+                    <button type="submit" className="outline-btn review-primary" disabled={saving || !planEdit.text.trim()}>
+                      {saving ? "正在保存…" : "保存发布计划"}
+                    </button>
+                    <button type="button" className="outline-btn" disabled={saving} onClick={() => {
+                      setPlanEdit(null)
+                      setMessage("")
+                      setRetry((value) => value + 1)
+                    }}>取消</button>
+                  </div>
+                </form>
+              ) : !canOpenPlan ? (
                 <div className="empty compact">
                   <FileText size={25} />
                   <p>发布计划尚未就绪</p>
@@ -256,9 +307,18 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
                 </div>
               ) : (
                 <>
-                  <button className="copy-btn" onClick={copyPlan}>
-                    {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "已复制" : "复制全文"}
-                  </button>
+                  <div className="publication-toolbar">
+                    {planSaved && <span role="status" className="muted">已保存发布计划</span>}
+                    {plan.editable && <button className="copy-btn" disabled={saving || feedbackPage !== null}
+                      onClick={() => {
+                        setPlanSaved(false)
+                        setMessage("")
+                        setPlanEdit({ text: plan.text, version: plan.version })
+                      }}><Pencil size={14} />{plan.text ? "编辑发布计划" : "填写发布计划"}</button>}
+                    {plan.text && <button className="copy-btn" onClick={copyPlan}>
+                      {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "已复制" : "复制全文"}
+                    </button>}
+                  </div>
                   <article className="markdown">
                     <Markdown
                       remarkPlugins={[remarkGfm]}
@@ -275,7 +335,7 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
                         img: ({ alt }) => <span>{alt}</span>,
                       }}
                     >
-                      {plan}
+                      {plan.text}
                     </Markdown>
                   </article>
                 </>
@@ -302,18 +362,19 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
                 ) : (
                   <>
                     <div className="review-buttons">
-                      <button type="button" className="outline-btn review-primary" disabled={saving || !series.canDeliver}
+                      <button type="button" className="outline-btn review-primary" disabled={saving || !!planEdit || !series.canDeliver}
                         onClick={() => void confirm("deliver")}>确认交付</button>
-                      <button type="button" className="outline-btn" disabled={saving || !current?.image}
+                      <button type="button" className="outline-btn" disabled={saving || !!planEdit || !current?.image}
                         onClick={() => {
                           setFeedbackPage(current.number)
                           setNote(current.feedback ?? "")
                         }}>修改本页</button>
-                      <button type="button" className="outline-btn" disabled={saving}
+                      <button type="button" className="outline-btn" disabled={saving || !!planEdit}
                         onClick={() => void confirm("discard")}>不采用这套</button>
                     </div>
-                    {saving && <small role="status">正在保存…</small>}
-                    {!series.canDeliver && !saving && <small>逐页质检、修改和发布计划就绪后可确认交付。</small>}
+                    {saving && !planEdit && <small role="status">正在保存…</small>}
+                    {!saving && (planEdit ? <small>请先保存或取消发布计划修改。</small> :
+                      !series.canDeliver && <small>{series.deliveryBlocker || "逐页质检、修改和发布计划就绪后可确认交付。"}</small>)}
                   </>
                 )}
               </div>

@@ -87,9 +87,19 @@ class IndexTest(unittest.TestCase):
         self.write(self.job / "job.json", job)
         ready = self.board()["series"][0]
         self.assertTrue(ready["canDeliver"])
-        delivered = self.index.review_series(ready["id"], ready["reviewToken"], "deliver")
+        publication = self.index.publication_content(ready["id"])
+        edited = "## 购物车标题\n咖啡桌\n\n## 发布内容\n网页修改后的文案\n"
+        saved = self.index.save_publication(ready["id"], publication["version"], edited)["series"][0]
+        self.assertNotEqual(saved["reviewToken"], ready["reviewToken"])
+        with self.assertRaises(ReviewConflict):
+            self.index.save_publication(ready["id"], publication["version"], "另一处未同步的修改")
+        delivered = self.index.review_series(ready["id"], saved["reviewToken"], "deliver")
         self.assertEqual(delivered["series"][0]["stage"], "delivered")
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["01.jpg", "02.jpg", "发布计划.md"])
+        self.assertEqual((self.folder / "发布计划.md").read_text(), edited)
+        self.assertFalse(self.index.publication_content(ready["id"])["editable"])
+        with self.assertRaises(ReviewConflict):
+            self.index.save_publication(ready["id"], publication["version"], "已交付后的修改")
         self.assertEqual(self.index.review_series(ready["id"], ready["reviewToken"], "deliver")["series"],
                          delivered["series"])
 
@@ -123,13 +133,19 @@ class IndexTest(unittest.TestCase):
             "cover": {"image": {"path": str(image), "sha256": sha256(image.read_bytes()).hexdigest()}},
             "reviews": [{"stage": "ai", "revision": 1, "decision": "pass"}], "exports": [],
         })
-        (workdir / "发布计划.md").write_text("## 购物车标题\n咖啡桌\n\n## 发布内容\n发布文案\n")
-        ready = self.board()["series"][0]
+        waiting = self.board()["series"][0]
+        self.assertFalse(waiting["canDeliver"])
+        publication = self.index.publication_content(waiting["id"])
+        with self.assertRaises(ReviewConflict):
+            self.index.save_publication(waiting["id"], publication["version"], "缺少发布计划章节")
+        text = "## 购物车标题\n咖啡桌\n\n## 发布内容\n发布文案\n"
+        ready = self.index.save_publication(waiting["id"], publication["version"], text)["series"][0]
         self.assertTrue(ready["canDeliver"])
         self.assertFalse(self.folder.exists())
         result = self.index.review_series(ready["id"], ready["reviewToken"], "deliver")
         self.assertEqual(result["series"][0]["stage"], "delivered")
         self.assertEqual((self.folder / "01.jpg").read_bytes(), image.read_bytes())
+        self.assertEqual((self.folder / "发布计划.md").read_text(), text)
         journal = json.loads((workdir / "record.json").read_text())
         self.assertEqual(journal["reviews"][-1]["stage"], "human")
 

@@ -90,7 +90,8 @@
 .filter-row > .select + .select {
   width: 139px;
 }
-.batch-select-button.outline-btn {
+.batch-select-button.outline-btn,
+.filter-reset-button.outline-btn {
   flex: none;
   min-height: 38px;
   padding: 0 11px;
@@ -100,9 +101,6 @@
   display: flex;
   align-items: center;
   gap: 18px;
-}
-.filter-summary button {
-  color: #6546bd;
 }
 .library-actions,
 .library-selection {

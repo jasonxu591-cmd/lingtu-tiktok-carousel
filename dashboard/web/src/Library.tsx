@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BookImage, Check, ImageOff, Layers2, Search, Trash2, X } from "lucide-react"
+import { BookImage, Check, ImageOff, Layers2, Search, Trash2 } from "lucide-react"
 import { imageUrl, productName, seriesUrl, type Board, type Series } from "./data"
 import { Select } from "./Select"
 import "./library.css"
@@ -138,6 +138,7 @@ export function Library({ series, products, product, onProduct, onSelect, onBoar
                   setLimit(pageSize)
                   clearSelected()
                 }} />
+              <button type="button" className="outline-btn filter-reset-button" onClick={reset}>重置</button>
               {!selectedIds && selectable.length > 0 && (
                 <button type="button" className="outline-btn batch-select-button"
                   onClick={() => { setTrashResult(""); setSelectedIds(new Set()) }}>
@@ -152,10 +153,6 @@ export function Library({ series, products, product, onProduct, onSelect, onBoar
             {changed && (
               <div className="filter-summary">
                 <span role="status">筛选结果 · {filtered.length} 套</span>
-                <button onClick={reset} className="inline-flex items-center gap-1">
-                  <X size={14} />
-                  清除筛选
-                </button>
               </div>
             )}
             {selectedIds && (
@@ -179,11 +176,6 @@ export function Library({ series, products, product, onProduct, onSelect, onBoar
           <BookImage size={32} />
           <h2>{changed ? "没有匹配的图文" : "暂无已交付图文"}</h2>
           <p>{changed ? "试试其他关键词、产品或日期。" : "完成交付后，成品封面会显示在这里。"}</p>
-          {changed && (
-            <button className="outline-btn" onClick={reset}>
-              重置筛选
-            </button>
-          )}
         </div>
       ) : (
         <div className="gallery">

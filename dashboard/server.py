@@ -15,6 +15,7 @@ import sys
 import tempfile
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from threading import Lock
 from typing import Literal, Optional
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
@@ -29,6 +30,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from cli_status import read_cli_status
 from indexer import Index, ReviewConflict
+from product_library import IMAGE_MEDIA_TYPES, find_image, read_products, trash_asset
 
 
 ROOT = Path(os.environ.get("LINGTU_BOARD_ROOT") or Path(__file__).resolve().parents[1]).resolve()
@@ -45,9 +47,20 @@ class SeriesReview(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 
+class PublicationEdit(BaseModel):
+    version: str = Field(pattern=r"^[0-9a-f]{64}$")
+    text: str = Field(max_length=100000)
+
+
 class ProgressRemoval(BaseModel):
     status: Literal["planning", "generating", "compose", "review", "rework", "delivered"]
     updatedAt: str = Field(max_length=40)
+
+
+class ProductTrash(BaseModel):
+    product: str = Field(min_length=1, max_length=255)
+    asset: str = Field(min_length=1, max_length=255)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 def render_thumbnail(source: Path, cache: Path) -> Path:
@@ -103,6 +116,7 @@ def move_to_trash(folder: Path) -> None:
 def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only: bool = False) -> FastAPI:
     index = Index(root)
     cache = root / ".dashboard" / "thumbs"
+    product_writer = Lock()
     log = logging.getLogger("uvicorn.error")
 
     async def refresh():
@@ -137,6 +151,57 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     @app.get("/api/board")
     def board():
         return index.snapshot()
+
+    @app.get("/api/local-products")
+    def local_products():
+        try:
+            products = sorted(
+                folder.name for folder in (root / "产品素材").iterdir()
+                if not folder.name.startswith(".") and not folder.is_symlink() and folder.is_dir()
+            )
+        except FileNotFoundError:
+            products = []
+        except OSError:
+            raise HTTPException(503, "暂时无法读取本地产品素材") from None
+        return {"products": products}
+
+    @app.get("/api/product-library")
+    def product_library():
+        try:
+            return JSONResponse({"products": read_products(root)}, headers={"Cache-Control": "no-store"})
+        except OSError:
+            raise HTTPException(503, "暂时无法读取本地产品素材") from None
+
+    @app.get("/api/product-library/image")
+    def product_image(product: str, asset: str, source: Optional[int] = None, thumb: bool = False):
+        try:
+            path = find_image(root, product, asset, source)
+            if path is None:
+                raise HTTPException(404, "素材图片暂时无法找到")
+            media_type = IMAGE_MEDIA_TYPES[path.suffix.lower()]
+            if thumb:
+                path, media_type = render_thumbnail(path, cache), "image/webp"
+        except (OSError, RuntimeError, ValueError, Image.DecompressionBombError):
+            raise HTTPException(422, "素材图片暂时无法读取") from None
+        return FileResponse(path, media_type=media_type, headers={
+            "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff",
+        })
+
+    @app.post("/api/product-library/trash")
+    def trash_product_image(entry: ProductTrash, request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请从本机产品库移除图片")
+        try:
+            with product_writer:
+                trash_asset(root, entry.product, entry.asset, entry.sha256, move_to_trash)
+        except LookupError as error:
+            raise HTTPException(404, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from None
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            log.exception("产品图片移到废纸篓失败")
+            raise HTTPException(503, "暂时无法将图片移到废纸篓，请重试") from None
+        return {"ok": True}
 
     @app.get("/api/cli-status")
     def cli_status():
@@ -213,13 +278,26 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
 
     @app.get("/api/series/{series_id}/publication")
     def publication(series_id: str):
-        path = index.publication(series_id)
-        if not path:
-            raise HTTPException(404, "发布计划尚未就绪")
         try:
-            return {"text": path.read_text(encoding="utf-8-sig")}
+            return JSONResponse(index.publication_content(series_id), headers={"Cache-Control": "no-store"})
+        except LookupError:
+            raise HTTPException(404, "发布计划尚未就绪")
         except (UnicodeError, OSError):
             raise HTTPException(404, "发布计划暂时无法读取")
+
+    @app.put("/api/series/{series_id}/publication")
+    def save_publication(series_id: str, edit: PublicationEdit, request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请在本机工作台编辑发布计划")
+        try:
+            return index.save_publication(series_id, edit.version, edit.text)
+        except LookupError as error:
+            raise HTTPException(404, str(error)) from None
+        except ReviewConflict as error:
+            raise HTTPException(409, str(error)) from None
+        except (OSError, ValueError, sqlite3.Error):
+            log.exception("发布计划保存失败")
+            raise HTTPException(409, "暂时无法保存发布计划，请重试") from None
 
     @app.post("/api/series/{series_id}/open")
     def open_folder(series_id: str, request: Request):

@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from tempfile import NamedTemporaryFile
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -559,11 +560,21 @@ class Index:
         reviewed = not work or (not work.get("test") and any(
             item.get("stage") == "ai" and item.get("revision") == work.get("revision")
             and item.get("decision") == "pass" for item in records(work.get("reviews"))))
-        ready = bool(draft and output and output.resolve() == output and
-                     location(current.get("outputDir"), self.root) == output and
-                     pages and all(state == "passed" and image for _, state, image, _ in pages)
-                     and reviewed and not feedback)
-        return {"draft": draft, "ready": ready, "feedback": feedback, "versions": versions,
+        unreviewed = [str(n) for n, state, image, _ in pages if state != "passed" or not image]
+        blocker = ""
+        if not work and current.get("version") != 1:
+            blocker = "这套图文缺少正式交付档案，无法导出。"
+        elif not output or output.resolve() != output or location(current.get("outputDir"), self.root) != output:
+            blocker = "交付目录未登记或与任务档案不一致。"
+        elif feedback:
+            blocker = "第 " + "、".join(map(str, sorted(feedback))) + " 页的修改意见尚未处理。"
+        elif unreviewed:
+            blocker = "第 " + "、".join(unreviewed) + " 页尚未通过质检。"
+        elif not reviewed:
+            blocker = "当前版本尚未通过正式的整套质检。"
+        elif not draft:
+            blocker = "请先保存发布计划。"
+        return {"draft": draft, "ready": not blocker, "blocker": blocker, "feedback": feedback, "versions": versions,
                 "token": identity(file_stamp(journal), file_stamp(draft) if draft else None, versions, feedback)}
 
     def review_series(self, key, token, action, page=None, note=""):
@@ -587,7 +598,7 @@ class Index:
                     raise ReviewConflict("登记信息已更新，请刷新后再确认")
                 if action == "deliver":
                     if not review["ready"]:
-                        raise ReviewConflict("请等所有页面通过质检、修改完成并备好发布计划")
+                        raise ReviewConflict(review["blocker"])
                     delivery.export(directory, output, draft, values[3], values[4], work or self._json(journal), work)
                 else:
                     if action == "discard":
@@ -640,6 +651,7 @@ class Index:
                     if review:
                         item["publication"] = bool(review["draft"])
                         item["canDeliver"] = review["ready"]
+                        item["deliveryBlocker"] = review["blocker"]
                         item["reviewToken"] = review["token"]
                         for p in item["pages"]:
                             note = review["feedback"].get(p["number"])
@@ -680,3 +692,53 @@ class Index:
                 if preview and inside(preview[4], preview[2]):
                     return preview[4]
         return None
+
+    def publication_content(self, key):
+        with self._lock:
+            path = self.publication(key)
+            record = self._previous[1].get(key) if self._previous else None
+            editable = bool(record and key in self._jobs and progress_stage(record[0][5], record[1]) == "review")
+            if not path and not editable:
+                raise LookupError("发布计划尚未就绪")
+            raw = path.read_bytes() if path else b""
+            return {"text": raw.decode("utf-8-sig"), "version": hashlib.sha256(raw).hexdigest(), "editable": editable}
+
+    def save_publication(self, key, version, text):
+        with self._lock, track.locked_directory(self.root):
+            self.sync()
+            record = self._previous[1].get(key)
+            if not record or key not in self._jobs:
+                raise LookupError("这套图文已不在生成进度中")
+            if progress_stage(record[0][5], record[1]) != "review":
+                raise ReviewConflict("当前阶段无法编辑发布计划，请刷新后查看")
+            if not text.strip():
+                raise ReviewConflict("请填写发布计划")
+            _, _, directory, _, _, _, work = self._jobs[key]
+            path = directory / "发布计划.md"
+            engine, v2 = delivery.engines()
+            with engine.workflow_lock(directory.parent.parent if work else directory):
+                self.sync()
+                current = self._previous[1].get(key)
+                if (not current or progress_stage(current[0][5], current[1]) != "review"
+                        or self._jobs.get(key, (None, None, None))[2] != directory):
+                    raise ReviewConflict("任务已更新，请刷新后再编辑")
+                if not inside(directory, directory) or path.is_symlink():
+                    raise ReviewConflict("发布计划文件位置已发生变化")
+                raw = path.read_bytes() if path.exists() else b""
+                if hashlib.sha256(raw).hexdigest() != version:
+                    raise ReviewConflict("发布计划已被更新。可先复制当前编辑的内容，再取消并重新打开编辑")
+                if work:
+                    try:
+                        v2.validate_publication(text)
+                    except ValueError as error:
+                        raise ReviewConflict(str(error)) from None
+                stream = NamedTemporaryFile(dir=directory, prefix=".publication-", delete=False)
+                temporary = Path(stream.name)
+                try:
+                    with stream:
+                        stream.write(text.encode("utf-8"))
+                    temporary.replace(path)
+                finally:
+                    temporary.unlink(missing_ok=True)
+            self.sync()
+            return self.snapshot()

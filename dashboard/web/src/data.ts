@@ -16,6 +16,7 @@ export interface Series {
   status: SeriesStatus
   stage?: ProgressStage | "trashed"
   canDeliver?: boolean
+  deliveryBlocker?: string
   reviewToken?: string
   updatedAt: string
   pages: Page[]

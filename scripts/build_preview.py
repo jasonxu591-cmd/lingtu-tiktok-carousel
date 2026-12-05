@@ -73,7 +73,7 @@ def read_sections(root, index, output):
             active.append((identifier, path, caption))
         if active:
             sections.append((group, active))
-    if not sections:
+    if not sections and not index.get("trashed_assets"):
         raise ValueError("没有有效的精选参考图可生成预览")
     return sections
 

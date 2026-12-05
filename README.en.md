@@ -2,17 +2,13 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.0** · [Download V1.0 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.0/lingtu-tiktok-carousel-V1.0.zip?download=gpt-subscription)
+**Current version V1.1** · [Download V1.1 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.1/lingtu-tiktok-carousel-V1.1.zip?download=gpt-subscription)
 
 Give Codex a reference TikTok photo post, your own product photos, and the number of carousels you want. You can create shoppable photo posts in batches for your own TikTok Shop, track generation in the local workbench, choose covers, and approve finished carousels.
 
-![Lingtu workbench showing cover inspiration, cover examples, generation progress, the finished carousel library, and the product library](docs/images/workbench-preview.png)
+![The public workbench showing generation progress, the finished carousel library, and the product library](docs/images/workbench-preview.png)
 
-*The screenshot shows the latest workbench with demo data. The V1.0 download includes generation progress and the finished carousel library.*
-
-![Finished carousel library showing three English TikTok covers with page counts](docs/images/library-preview.png)
-
-The screenshots show sample products and English covers so you can see what a finished carousel looks like. The photos are by [John Beans (My Friends Coffee)](https://myfriendscoffee.com/) and used under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). The photos were cropped, and sample text was added to the finished covers. [Breakfast coffee](https://www.flickr.com/photos/147592390@N06/33766651878) · [Blue ceramic mug](https://www.flickr.com/photos/147592390@N06/33722985118) · [Weekend coffee corner](https://www.flickr.com/photos/147592390@N06/33722983548)
+The demo photo is by John Beans (My Friends Coffee). It was cropped and annotated for the demo. [Original photo](https://www.flickr.com/photos/147592390@N06/33766651878) · [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
 
 ## See a sample carousel
 
@@ -24,7 +20,7 @@ The download includes a white ceramic mug demo. Open the [original product photo
   <img src="交付内容/示例-白瓷咖啡杯/2026-12-05/2026-12-05-Morning-Coffee-01/03.jpg" width="31%" alt="Slide 3 pairing: Make it a ritual">
 </p>
 
-To make your own carousel, create a folder for your product under `产品素材/` and add your own photos. Confirmed exports are saved under `交付内容/`.
+To make your own carousel, create a folder for your product under `产品素材/` and add your own photos. Ask Codex to organize the product materials to start a library or add new photos. Open **产品库** (Product library) to see the selected photos and how they can be used on each slide. Confirmed exports are saved under `交付内容/`.
 
 ## Quick start
 

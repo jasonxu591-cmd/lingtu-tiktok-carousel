@@ -55,6 +55,13 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
   const hasFilters = Boolean(activeProducts.length || filterDate)
   const filtered = filter !== "all" || hasFilters
 
+  function reset() {
+    setFilter("all")
+    setSelectedProducts([])
+    setDate("")
+    clearSelected()
+  }
+
   function clearSelected() {
     setSelectedIds((current) => current && new Set())
   }
@@ -90,15 +97,19 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
       <div className="sticky-controls">
         <div className="progress-toolbar">
           <div className="tabs progress-filters" role="group" aria-label="图文状态筛选">
-            {filters.map((id) => (
-              <button type="button" key={id} className={filter === id ? "active" : ""}
-                aria-pressed={filter === id} onClick={() => {
-                  if (filter !== id) clearSelected()
-                  setFilter(id)
-                }}>
-                {id === "all" ? "全部" : progressLabel[id]} <span>{byStage[id].length} 套</span>
-              </button>
-            ))}
+            {filters.map((id) => {
+              const count = byStage[id].length
+              return (
+                <button type="button" key={id} className={filter === id ? "active" : ""}
+                  aria-pressed={filter === id} onClick={() => {
+                    if (filter !== id) clearSelected()
+                    setFilter(id)
+                  }}>
+                  {id === "all" ? "全部" : progressLabel[id]}
+                  {count > 0 && <span className="progress-filter-count">{count}</span>}
+                </button>
+              )
+            })}
           </div>
           <div className="progress-tools">
             {products.length > 0 && (
@@ -115,6 +126,7 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
                   clearSelected()
                 }} />
             </div>
+            <button type="button" className="outline-btn filter-reset-button" onClick={reset}>重置</button>
             {!selectedIds && selectable.length > 0 && (
               <button type="button" className="outline-btn batch-select-button"
                 onClick={() => { setTrashResult(""); setSelectedIds(new Set()) }}>批量选择</button>
