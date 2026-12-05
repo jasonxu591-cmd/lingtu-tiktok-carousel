@@ -18,6 +18,12 @@ The screenshots show sample products and English covers so you can see what a fi
 
 The download includes a white ceramic mug demo. Open the [original product photo](产品素材/示例-白瓷咖啡杯/来源素材/01-white-mug.jpg) and the [finished English carousel](交付内容/示例-白瓷咖啡杯/2026-12-05/2026-12-05-Morning-Coffee-01/) to see the three numbered JPGs and the posting plan.
 
+<p>
+  <img src="交付内容/示例-白瓷咖啡杯/2026-12-05/2026-12-05-Morning-Coffee-01/01.jpg" width="31%" alt="Slide 1 cover: My go-to coffee mug">
+  <img src="交付内容/示例-白瓷咖啡杯/2026-12-05/2026-12-05-Morning-Coffee-01/02.jpg" width="31%" alt="Slide 2 details: A closer look">
+  <img src="交付内容/示例-白瓷咖啡杯/2026-12-05/2026-12-05-Morning-Coffee-01/03.jpg" width="31%" alt="Slide 3 pairing: Make it a ritual">
+</p>
+
 To make your own carousel, create a folder for your product under `产品素材/` and add your own photos. Confirmed exports are saved under `交付内容/`.
 
 ## Quick start
