@@ -14,6 +14,12 @@ Give Codex a reference TikTok photo post, your own product photos, and the numbe
 
 The screenshots show sample products and English covers so you can see what a finished carousel looks like. The photos are by [John Beans (My Friends Coffee)](https://myfriendscoffee.com/) and used under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). The photos were cropped, and sample text was added to the finished covers. [Breakfast coffee](https://www.flickr.com/photos/147592390@N06/33766651878) · [Blue ceramic mug](https://www.flickr.com/photos/147592390@N06/33722985118) · [Weekend coffee corner](https://www.flickr.com/photos/147592390@N06/33722983548)
 
+## See a sample carousel
+
+The download includes a white ceramic mug demo. Open the [original product photo](产品素材/示例-白瓷咖啡杯/来源素材/01-white-mug.jpg) and the [finished English carousel](交付内容/示例-白瓷咖啡杯/2026-12-05/2026-12-05-Morning-Coffee-01/) to see the three numbered JPGs and the posting plan.
+
+To make your own carousel, create a folder for your product under `产品素材/` and add your own photos. Confirmed exports are saved under `交付内容/`.
+
 ## Quick start
 
 1. Download the project and open its folder in Codex. You’ll need Python 3.9 or later. On macOS, the local workbench also requires Node.js 22.12 or later and npm.

@@ -14,6 +14,12 @@
 
 截图里的商品照片和英文封面用于展示成品效果。示例照片由 [John Beans（My Friends Coffee）](https://myfriendscoffee.com/) 拍摄，按 [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) 使用，已裁切，成品库封面加了示例文案。 [早餐搭配](https://www.flickr.com/photos/147592390@N06/33766651878) · [蓝釉咖啡杯](https://www.flickr.com/photos/147592390@N06/33722985118) · [周末咖啡角](https://www.flickr.com/photos/147592390@N06/33722983548)
 
+## 先看一套示例
+
+下载包附了一套白瓷咖啡杯演示。打开 [商品原图](产品素材/示例-白瓷咖啡杯/来源素材/01-white-mug.jpg) 和 [英文图文成品](交付内容/示例-白瓷咖啡杯/2026-12-05/2026-12-05-Morning-Coffee-01/)，可以看到一套交付包含三张按顺序编号的 JPG 和一份发布计划。
+
+制作自己的图文时，在 `产品素材/` 下新建一个以你的商品命名的文件夹，放入自己的照片。成品确认交付后会保存到 `交付内容/`。
+
 ## 快速开始
 
 1. 下载项目，用 Codex 打开项目文件夹。请准备 Python 3.9+。在 macOS 上运行本地工作台还需要 Node.js 22.12+ 和 npm。
