@@ -8,14 +8,14 @@
 
 *最新版工作台界面预览，使用演示数据。V1.0 下载包提供生成进度和成品库。*
 
-![成品库展示三套陶瓷咖啡杯图文的竖版封面和页数](docs/images/library-preview.png)
+![成品库展示三套英文 TikTok 图文的竖版封面和页数](docs/images/library-preview.png)
 
-两张截图中的示例照片由 [John Beans（My Friends Coffee）](https://myfriendscoffee.com/) 拍摄，按 [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) 使用，已裁切，成品库封面加了示例文案。 [早餐搭配](https://www.flickr.com/photos/147592390@N06/33766651878) · [蓝釉咖啡杯](https://www.flickr.com/photos/147592390@N06/33722985118) · [周末咖啡角](https://www.flickr.com/photos/147592390@N06/33722983548)
+截图里的商品照片和英文封面用于展示成品效果。示例照片由 [John Beans（My Friends Coffee）](https://myfriendscoffee.com/) 拍摄，按 [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) 使用，已裁切，成品库封面加了示例文案。 [早餐搭配](https://www.flickr.com/photos/147592390@N06/33766651878) · [蓝釉咖啡杯](https://www.flickr.com/photos/147592390@N06/33722985118) · [周末咖啡角](https://www.flickr.com/photos/147592390@N06/33722983548)
 
 ## 快速开始
 
 1. 下载项目，用 Codex 打开项目文件夹。请准备 Python 3.9+。在 macOS 上运行本地工作台还需要 Node.js 22.12+ 和 npm。
-2. 把商品照片放到 `产品素材/商品名/`，再告诉 Codex「用这条 TikTok 图文做 3 套，商品照片在 `产品素材/商品名/`」，并附上案例链接。
+2. 把商品照片放到 `产品素材/商品名/`，再告诉 Codex「参考这条案例，给美国 TikTok 店铺做 3 套英文图文，商品照片在 `产品素材/商品名/`」，并附上案例链接。
 3. 首次使用时，按 Codex 的提示安装灵途 CLI、登录自己的灵途账号，并选择有权限的创作工作区。
 4. 在 Codex 里说「打开工作台」。首图生成后先挑选要用的版本，整套完成后点「确认交付」。每套成品包含按顺序编号的 JPG 和一份 `发布计划.md`，默认保存在 `交付内容/商品名/日期/`。
 
