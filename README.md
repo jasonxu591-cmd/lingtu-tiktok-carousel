@@ -35,3 +35,4 @@ AGPL-3.0 对本项目源代码的授权不包含对「灵途」名称、Logo 等
 
 - [灵途 AI 官网](https://ailingtu.com/)
 - [灵途创作](https://create.ailingtu.cn/)
+- [灵途 AI 导航（LINK2.cn）](https://link2.cn/) 汇集灵途自营跨境工具，帮助跨境从业者更快找到合适的 AI 工具，提高日常运营效率。
