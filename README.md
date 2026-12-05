@@ -8,6 +8,8 @@
 
 *最新版工作台界面预览，使用演示数据。V1.0 下载包提供生成进度和成品库。*
 
+截图中的示例照片由 [John Beans（My Friends Coffee）](https://myfriendscoffee.com/) 拍摄，按 [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) 使用，已裁切为缩略图。 [早餐搭配](https://www.flickr.com/photos/147592390@N06/33766651878) · [蓝釉咖啡杯](https://www.flickr.com/photos/147592390@N06/33722985118) · [周末咖啡角](https://www.flickr.com/photos/147592390@N06/33722983548)
+
 ## 快速开始
 
 1. 下载项目，用 Codex 打开项目文件夹。请准备 Python 3.9+。在 macOS 上运行本地工作台还需要 Node.js 22.12+ 和 npm。
