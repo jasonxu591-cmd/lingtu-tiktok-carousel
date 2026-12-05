@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.0**
+**Current version V1.0** · [Download V1.0 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.0/lingtu-tiktok-carousel-V1.0.zip?download=readme)
 
 Give Codex a reference TikTok photo post, your own product photos, and the number of carousels you want. You can create shoppable photo posts in batches for your own TikTok Shop, track generation in the local workbench, choose covers, and approve finished carousels.
 

@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**当前版本 V1.0**
+**当前版本 V1.0** · [下载 V1.0 ZIP（含 Demo）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.0/lingtu-tiktok-carousel-V1.0.zip?download=readme)
 
 给 Codex 一条 TikTok 图文案例、自己的商品照片和目标套数，就能批量制作适合自家店铺的带货图文。你可以在本地工作台查看进度、挑选首图和确认成品。
 
