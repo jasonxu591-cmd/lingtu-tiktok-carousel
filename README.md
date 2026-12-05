@@ -4,6 +4,10 @@
 
 给 Codex 一条 TikTok 图文案例、自己的商品照片和目标套数，就能批量制作适合自家店铺的带货图文。你可以在本地工作台查看进度、挑选首图和确认成品。
 
+![灵途复刻工作台的生成进度示例](docs/images/workbench-preview.png)
+
+*工作台截图使用演示数据。*
+
 ## 快速开始
 
 1. 下载项目，用 Codex 打开项目文件夹。请准备 Python 3.9+。在 macOS 上运行本地工作台还需要 Node.js 22.12+ 和 npm。
@@ -26,6 +30,8 @@ AGPL-3.0 对本项目源代码的授权不包含对「灵途」名称、Logo 等
 ## 联系我们
 
 使用中遇到问题，欢迎添加微信 `yh8000m` 联系灵途 AI 团队。
+
+<img src="docs/images/wechat-qr.png" width="220" alt="联系灵途 AI 团队的微信二维码">
 
 - [灵途 AI 官网](https://ailingtu.com/)
 - [灵途创作](https://create.ailingtu.cn/)
