@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.0** · [Download V1.0 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.0/lingtu-tiktok-carousel-V1.0.zip?download=readme)
+**Current version V1.0** · [Download V1.0 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.0/lingtu-tiktok-carousel-V1.0.zip?download=links)
 
 Give Codex a reference TikTok photo post, your own product photos, and the number of carousels you want. You can create shoppable photo posts in batches for your own TikTok Shop, track generation in the local workbench, choose covers, and approve finished carousels.
 
@@ -79,6 +79,7 @@ For help, contact the Lingtu AI team on WeChat at `yh8000m`.
 
 <img src="docs/images/wechat-qr.png" width="220" alt="WeChat QR code for the Lingtu AI team">
 
-- [Lingtu AI](https://ailingtu.com/)
-- [Lingtu Creation](https://create.ailingtu.cn/)
-- [Lingtu AI Directory (LINK2.cn)](https://link2.cn/) brings together Lingtu’s own tools for cross-border sellers so they can find useful AI tools and work more efficiently.
+1. [Lingtu AI Directory (LINK2.cn)](https://link2.cn/) brings together Lingtu’s own tools to help cross-border sellers find useful AI tools and work more efficiently.
+2. [Lingtu AI](https://ailingtu.com/)
+3. [Lingtu Creation](https://create.ailingtu.cn/)
+4. [PassGo (GPT top-ups in China)](https://passgo.me/)
