@@ -179,8 +179,42 @@ a:focus-visible {
 .cli-status[data-state="signed_in"] .cli-status-label {
   color: #327058;
 }
-.cli-status:is([data-state="unavailable"], [data-state="unverified"], [data-state="upgrade_required"]) .cli-status-label {
+.cli-status:is([data-state="missing"], [data-state="unavailable"], [data-state="unverified"], [data-state="upgrade_required"]) .cli-status-label {
   color: #90471f;
+}
+.cli-status-guide-link {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.detail-dialog.cli-guide {
+  width: min(540px, 92vw);
+  overflow: auto;
+}
+.cli-guide-steps {
+  display: grid;
+  gap: 16px;
+  list-style: decimal;
+  padding: 18px 20px 18px 42px;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+.cli-guide-steps pre {
+  margin-block: 10px;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #f4f2f6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cli-guide-steps [role="status"] {
+  margin-inline-start: 8px;
+}
+.cli-guide-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 20px;
+  border-top: 1px solid #e5e1e9;
 }
 .sync {
   display: flex;

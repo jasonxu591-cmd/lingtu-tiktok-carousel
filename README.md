@@ -35,6 +35,40 @@
 
 也可以在项目目录运行 `python3 dashboard/start_web.py`，启动后打开 [本地工作台](http://127.0.0.1:47321/)。商品照片和成品文件保存在本机。
 
+## 安装灵途 CLI
+
+工作台页面打开后会检测灵途 CLI。右上角显示「未安装」或「需升级」时，可点击「安装指引」。也可以请 Codex 协助安装，或在 macOS 终端按以下步骤操作。
+
+1. 准备 Python 3.9+ 和 OpenSSL 3+，进入项目根目录，运行随仓库提供的安装器。
+
+   ```sh
+   python3 .agents/skills/lingtu-content-inspiration/scripts/setup_cli.py --ensure --capability inspiration --require-command auth status
+   ```
+
+2. 安装成功后，把下面的 `<CLI 路径>` 换成输出中 `cli` 字段的值，运行命令并按网页提示完成灵途创作授权。
+
+   ```sh
+   "<CLI 路径>" login --system create
+   ```
+
+3. 回到工作台，点击「重新检测」或点击右上角的 CLI 状态刷新。
+
+## 项目内技能
+
+工作台和 Codex 使用仓库随附的 [灵途图文复刻技能](.agents/skills/lingtu-content-inspiration/SKILL.md)。
+
+### 通过 CLI 更新项目内技能
+
+在项目根目录运行以下命令。它会把最新正式版 CLI 验签安装到临时目录，从中导出灵途图文复刻技能，并同步可直接采用的文件。
+
+```sh
+python3 scripts/upgrade_project_skill.py
+```
+
+加 `--dry-run` 预览变更。可选 `--cli /绝对路径/lingtu` 使用指定 CLI 的随附版本。
+
+命令保留项目内的 `SKILL.md`、首图筛选、续写、看板接入及相关约定，列出需要人工合入的上游变更。待同步文件存在未提交改动时，命令会停止写入并列出文件。确认兼容性后，可将技能更新随项目提交分发。
+
 ## 开源许可证
 
 本项目的源代码采用 [GNU Affero General Public License v3.0（AGPL-3.0）](LICENSE)。商家可以下载并在本地运行工作流，为自家店铺制作和发布 TikTok 带货图文。
