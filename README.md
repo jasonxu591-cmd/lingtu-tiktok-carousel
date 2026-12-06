@@ -1,10 +1,10 @@
-# Lingtu TikTok Carousel · 灵途 TikTok 图文批量复刻
+# 灵途 TikTok 图文批量复刻
 
-简体中文 · [English](README.en.md)
+[English](README.en.md)
 
-**当前版本 V1.1** · [下载 V1.1 ZIP（含 Demo）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.1/lingtu-tiktok-carousel-V1.1.zip?download=gpt-subscription)
+把一条参考案例和自己的商品照片交给 Codex，告诉它想做几套，就能批量制作适合自家 TikTok 店铺的带货图文。在本地工作台可以管理商品素材、查看生成进度、挑选首图和确认成品。
 
-给 Codex 一条 TikTok 图文案例、自己的商品照片和目标套数，就能批量制作适合自家店铺的带货图文。你可以在本地工作台查看进度、挑选首图和确认成品。
+**当前版本 V1.1** · [下载 V1.1 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.1/lingtu-tiktok-carousel-V1.1.zip?download=gpt-subscription)
 
 ![公开版工作台导航包含生成进度、成品库和产品库](docs/images/workbench-preview.png)
 
