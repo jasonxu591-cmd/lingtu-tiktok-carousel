@@ -1,6 +1,7 @@
 """Offline verification of cover-first production gates, using local fixture images."""
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -109,6 +110,67 @@ class ProductionTest(unittest.TestCase):
         self.assertEqual({call.args[0].job for call in run.call_args_list}, expected)
         self.assertTrue(all(call.args[0].command == "get" for call in run.call_args_list))
         self.assertEqual([item["state"] for item in result["items"]], ["processing", "processing"])
+
+    def test_compact_pattern_keeps_no_product_cover_and_uses_real_proof(self):
+        pattern = {"id": "compact", "version": "v1", "pageSequenceSource": "suggested",
+                   "spec": {"name": "场景种草", "pages": ["钩子", "种草", "证明"], "direction": "用场景引出商品"},
+                   "source": {"origin": "https://example.com/cover", "images": [str(self.photo)]}}
+        with self.assertRaisesRegex(ValueError, "单张来源"):
+            self.production.extract({**pattern, "pageSequenceSource": "observed_page"})
+        self.production.extract(pattern)
+        proof = self.root / "photo.jpg"
+        Image.new("RGB", (24, 42), "yellow").save(proof)
+        product = self.production.product({"id": "stick", "version": "v1", "name": "防晒棒",
+                    "facts": ["包装为黄色"], "locks": ["木纹底座"], "images": [str(self.photo)],
+                    "evidence": [{"path": str(proof), "claim": "开盖是棒体", "source": "商品官方照片"}]})
+        variant = {"idea": "抬手遮阳", "purpose": "引出海边烈日", "text": "", "prompt": "手机自拍", "productVisible": False}
+        case = {"batch": "compact", "product": "stick", "productVersion": "v1", "total": 1, "test": True,
+                "patterns": [{"id": "compact", "version": "v1", "variants": [variant]}]}
+        self.production.covers(case)
+        locator = {"batch": "compact", "candidate": "c001"}
+        staged = self.production.stage(locator)
+        self.assertEqual(staged["references"], [])
+        args = {"job": staged["job"], "page": 1}
+        engine.execute(SimpleNamespace(command="attempt", reason=None, revision_file=None, **args))
+        raw = engine.execute(SimpleNamespace(command="request", model="fixture", size="4:5",
+                                             quality="fixture", resolution="1K", **args))
+        request = engine.read_json(raw["requestFile"])
+        self.assertEqual(request["image_urls"], [])
+        self.assertNotIn("木纹底座", request["prompt"])
+        self.assertNotIn("包装为黄色", request["prompt"])
+        self.assertIn("钩子", request["prompt"])
+        cover = self.finish_image(locator, "blue")
+        start = {"id": "compact-work", **locator, "name": "海边防晒", "total": 3,
+                 "outputDir": str(self.production.root / "test-deliveries" / "compact"), "date": "2026-12-06",
+                 "outline": [{"number": 1, "purpose": "遮阳开场"},
+                             {"number": 2, "purpose": "展示防晒棒", "prompt": "手持防晒棒", "text": "海边带上它"},
+                             {"number": 3, "purpose": "核对棒体", "text": "", "evidenceClaim": "开盖是棒体"}]}
+        with self.assertRaisesRegex(ValueError, "人工确认"):
+            self.production.start(start)
+        self.production.select({"batch": "compact", "candidates": ["c001"], "decision": "confirmed"})
+        self.production.start(start)
+        page_two = self.production.stage({"id": start["id"], "page": 2})
+        self.assertEqual([ref["role"] for ref in page_two["references"]], ["product", "continuity"])
+        item = {"id": start["id"], "page": 3}
+        page_three = self.production.stage(item)
+        self.assertEqual(page_three["mode"], "source-photo")
+        self.assertEqual(page_three["references"], [])
+        with self.assertRaisesRegex(ValueError, "无需 prepare"):
+            self.production.prepare(item)
+        args = {"job": page_three["job"], "page": 1}
+        layout = self.root / "layout.json"
+        engine.write_private(layout, {"blocks": []})
+        result = engine.execute(SimpleNamespace(command="compose", layout_file=layout, **args))
+        report = self.root / "review.json"
+        engine.write_private(report, {"decision": "pass", "checks": dict.fromkeys(engine.CHECKS, True),
+                                      "imageSha256": result["imageSha256"]})
+        engine.execute(SimpleNamespace(command="review", report_file=report, **args))
+        self.production.collect(item)
+        work = engine.read_json(self.production.path("works", start["id"]))
+        evidence = work["pages"]["3"]["versions"][0]
+        self.assertEqual(evidence["sourcePhoto"], product["evidence"][0])
+        self.assertEqual(evidence["chargedCredits"], "0")
+        self.assertEqual(work["cover"]["image"], cover)
 
     def test_cover_review_rework_rollback_and_delivery(self):
         self.lifecycle("angles", "enabled")

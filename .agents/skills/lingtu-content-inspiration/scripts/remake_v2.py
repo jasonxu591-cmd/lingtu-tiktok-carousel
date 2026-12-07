@@ -22,6 +22,7 @@ write = engine.write_private
 LIFECYCLE = ("draft", "testing", "enabled", "disabled")
 SUITE_CHECKS = ("cover_promise", "product_consistent", "visual_consistent",
                 "narrative_coherent", "facts_supported")
+SEQUENCE_SOURCES = {"observed_page", "observed_post", "suggested"}
 
 
 def now():
@@ -73,6 +74,23 @@ def checked(asset):
     return path
 
 
+def source_photo(spec, product):
+    evidence = product.get("evidence", [])
+    claim = spec.get("evidenceClaim")
+    matching = [asset for asset in evidence if not claim or asset["claim"] == claim]
+    if path := spec.get("sourcePhoto"):
+        eligible = matching if claim else evidence + product["images"]
+        asset = next((asset for asset in eligible if asset["path"] == path), None)
+        require(asset, "实拍页须使用已锁定的商品原图或相符的证明素材")
+    elif claim or (spec.get("role") == "证明" and matching):
+        require(len(matching) == 1, "请为证明页指定能够支持该卖点的唯一实拍")
+        asset = matching[0]
+    else:
+        return None
+    checked(asset)
+    return asset
+
+
 class Production:
     def __init__(self, root):
         self.root = Path(root).expanduser().resolve()
@@ -85,12 +103,29 @@ class Production:
 
     def extract(self, data):
         path = self.path("patterns", data["id"], data["version"])
-        required_text(data, ("name", "fit", "angle", "style", "coverPrompt"))
-        for field in ("categories", "structure", "followupPrompts", "quality"):
-            require(isinstance(data.get(field), list) and data[field] and all(isinstance(v, str) and v.strip() for v in data[field]), f"请填写 {field}")
         source = data["source"]
         required_text(source, ("origin",))
-        require(1 <= len(source["images"]) <= 20, "需提供按原帖排序的完整图集")
+        require(isinstance(source["images"], list) and 1 <= len(source["images"]) <= 20, "须提供 1–20 张来源图")
+        if "spec" in data:
+            spec = data["spec"]
+            require(isinstance(spec, dict) and set(spec) == {"name", "pages", "direction"},
+                    "简版范式正文须包含 name、pages、direction")
+            required_text(spec, ("name", "direction"))
+            roles = spec["pages"]
+            require(isinstance(roles, list) and 1 <= len(roles) <= 20 and
+                    all(isinstance(role, str) and 1 <= len(role.strip()) <= 40 for role in roles),
+                    "简版范式须提供 1–20 个简短页面角色")
+            sequence = data.get("pageSequenceSource")
+            require(sequence in SEQUENCE_SOURCES, "请标明单图角色、原帖页序或建议页序")
+            if sequence == "observed_page":
+                require(len(roles) == len(source["images"]) == 1, "单张来源图只记录该页角色")
+            if sequence == "observed_post":
+                require(len(roles) == len(source["images"]), "原帖页序必须与来源图一一对应")
+            data = {**data, "name": spec["name"].strip(), "spec": {**spec, "pages": [role.strip() for role in roles]}}
+        else:
+            required_text(data, ("name", "fit", "angle", "style", "coverPrompt"))
+            for field in ("categories", "structure", "followupPrompts", "quality"):
+                require(isinstance(data.get(field), list) and data[field] and all(isinstance(v, str) and v.strip() for v in data[field]), f"请填写 {field}")
         assets = [image(p, path.parent / "assets") for p in source["images"]]
         record = {**data, "schema": 2, "source": {**source, "images": assets}, "cover": assets[0],
                   "state": "draft", "lifecycle": [{"state": "draft", "at": now()}]}
@@ -111,9 +146,17 @@ class Production:
         path = self.path("products", data["id"], data["version"])
         required_text(data, ("name",))
         require(all(isinstance(data.get(k), list) and data[k] and all(isinstance(v, str) and v.strip() for v in data[k]) for k in ("facts", "locks", "images")), "商品须提供事实、外观特征和原图")
+        evidence = data.get("evidence", [])
+        require(isinstance(evidence, list), "商品证明素材须为列表")
+        for entry in evidence:
+            required_text(entry, ("path", "claim", "source"))
+            require(Path(entry["path"]).is_absolute(), "实拍证明素材须使用本地绝对路径")
         product = {**data, "schema": 2, "images": [image(p, path.parent / "assets") for p in data["images"]]}
+        if evidence:
+            product["evidence"] = [{**image(entry["path"], path.parent / "assets"),
+                                    "claim": entry["claim"], "source": entry["source"]} for entry in evidence]
         put_new(path, product)
-        return {"product": str(path), "images": product["images"]}
+        return {"product": str(path), "images": product["images"], "evidence": product.get("evidence", [])}
 
     def covers(self, data):
         path = self.path("covers", data["batch"])
@@ -135,14 +178,18 @@ class Production:
         slots = {}
         for spec, count in zip(patterns, counts):
             pattern = read(self.path("patterns", spec["id"], spec["version"]))
-            pattern = {k: pattern[k] for k in ("id", "version", "name", "state", "angle", "style", "coverPrompt", "followupPrompts", "quality", "cover")}
+            fields = ("spec", "pageSequenceSource") if "spec" in pattern else ("angle", "style", "coverPrompt", "followupPrompts", "quality")
+            pattern = {k: pattern[k] for k in ("id", "version", "name", "state", "cover", *fields)}
             require(data.get("test") or pattern["state"] == "enabled", "正式首图生产须使用已启用范式")
             variants = spec.get("variants", [])
             require(len(variants) == count, f"请为 {spec['id']} 提供 {count} 个首图方案")
             ideas = [v["idea"].strip() for v in variants]
             require(all(ideas) and len(set(ideas)) == len(ideas), "同一范式下须记录有差异的首图创意")
             for variant in variants:
-                required_text(variant, ("idea", "purpose", "text", "prompt"))
+                required_text(variant, ("idea", "purpose", "prompt"))
+                require(isinstance(variant.get("text"), str), "首图须明确文案，无字用空字符串")
+                if "spec" in pattern:
+                    require(type(variant.get("productVisible")) is bool, "请明确首图是否出商品")
                 candidate = f"c{len(slots)+1:03d}"
                 slots[candidate] = {"id": candidate, "pattern": pattern, "spec": variant,
                                     "selection": "unselected", "feedback": []}
@@ -180,9 +227,19 @@ class Production:
         checked(candidate["result"]["image"])
         pages = data["outline"]
         require(type(data["total"]) is int and 1 <= data["total"] <= 50 and len(pages) == data["total"], "大纲页数须与总页数一致，包含首图")
+        roles = candidate["pattern"].get("spec", {}).get("pages")
+        if roles is not None:
+            require(len(roles) == len(pages), "简版范式页序须与本次大纲一致")
+            for number, (page, role) in enumerate(zip(pages, roles), 1):
+                require(page.get("role", role) == role, f"第 {number} 页与范式角色不一致")
+            pages = [{**page, "role": role} for page, role in zip(pages, roles)]
         for number, spec in enumerate(pages, 1):
             require(spec["number"] == number, "大纲页数须连续")
-            required_text(spec, ("purpose",) if number == 1 else ("purpose", "text", "prompt"))
+            required_text(spec, ("purpose",))
+            if number > 1:
+                require(isinstance(spec.get("text"), str), "续写页须明确文案，无字用空字符串")
+                if source_photo(spec, batch["product"]) is None:
+                    required_text(spec, ("prompt",))
         required_text(data, ("name", "outputDir", "date"))
         date = datetime.strptime(data["date"], "%Y-%m-%d").date().isoformat()
         require(date == data["date"], "交付日期须为 YYYY-MM-DD")
@@ -220,37 +277,55 @@ class Production:
     def stage(self, data):
         path, record, slot, spec, pattern, number = self.slot(data)
         if slot.get("pending"):
-            return {"job": slot["pending"]["job"], "reused": True}
+            return {"job": slot["pending"]["job"], "reused": True,
+                    "mode": "source-photo" if slot["pending"].get("sourcePhoto") else "generate"}
         if number is None:
             require(not slot.get("result"), "候选已完成，追加候选请另建批次")
         else:
             require(not slot.get("active") or slot.get("rework"), "已完成页面须先明确指定返工")
         product = record["product"]
-        originals = {str(checked(a)) for a in product["images"]}
-        selected = spec.get("productImages") or [product["images"][0]["path"]]
-        require(all(p in originals for p in selected), "商品参考须来自锁定的商品原图")
-        refs = [{"role": "product", "path": p} for p in dict.fromkeys(selected)]
-        if number is None and spec.get("usePatternCover"):
-            refs.append({"role": "layout", "path": str(checked(pattern["cover"]))})
-        if number is not None:
-            refs.append({"role": "continuity", "path": str(checked(record["cover"]["image"]))})
-            for previous in spec.get("previous", []):
-                require(type(previous) is int and 2 <= previous < number, "前序参考只能使用已完成的前序页")
-                earlier = record["pages"][str(previous)]
-                require(not earlier.get("reviewNeeded") and not earlier.get("rework"), "前序页有待复核或返工")
-                refs.append({"role": "continuity", "path": str(checked(active(earlier)["image"]))})
-        prompt = [f"范式营销切入点：{pattern['angle']}", f"视觉风格：{pattern['style']}",
-                  "商品真实信息：" + "；".join(product["facts"]),
-                  "质检约束：" + "；".join(pattern["quality"]),
-                  str(pattern["coverPrompt"]) if number is None else "续写提示：" + "；".join(pattern["followupPrompts"])]
-        if number is None:
-            prompt.append("本候选创意：" + spec["idea"])
+        photo = source_photo(spec, product) if number is not None else None
+        visible = spec.get("productVisible", True)
+        require(type(visible) is bool, "商品出镜须为布尔值")
+        page = {"number": 1, "displayNumber": number or 1, "purpose": spec["purpose"],
+                "text": spec["text"], "noOverlay": not spec["text"].strip(), "productVisible": visible}
+        refs = []
+        if photo is not None:
+            page["sourcePhoto"] = photo["path"]
         else:
-            prompt.append("全套大纲：" + "；".join(f"第{p['number']}页 {p['purpose']}" for p in record["outline"]))
-            prompt.append(f"本页是成品第 {number} 页。延续确认首图的摄影与视觉特征，以商品原图校对真实外观。")
-        prompt.append(spec["prompt"])
-        page = {"number": 1, "displayNumber": number or 1, "purpose": spec["purpose"], "text": spec["text"], "prompt": "\n".join(prompt),
-                "references": refs, "productVisible": spec.get("productVisible", True)}
+            if visible:
+                originals = {str(checked(a)) for a in product["images"]}
+                selected = spec.get("productImages") or [product["images"][0]["path"]]
+                require(isinstance(selected, list) and all(p in originals for p in selected), "商品参考须来自锁定的商品原图")
+                refs = [{"role": "product", "path": p} for p in dict.fromkeys(selected)]
+            else:
+                require(not spec.get("productImages"), "无商品页不能附商品参考图")
+            if number is None and spec.get("usePatternCover"):
+                refs.append({"role": "layout", "path": str(checked(pattern["cover"]))})
+            if number is not None:
+                refs.append({"role": "continuity", "path": str(checked(record["cover"]["image"]))})
+                for previous in spec.get("previous", []):
+                    require(type(previous) is int and 2 <= previous < number, "前序参考只能使用已完成的前序页")
+                    earlier = record["pages"][str(previous)]
+                    require(not earlier.get("reviewNeeded") and not earlier.get("rework"), "前序页有待复核或返工")
+                    refs.append({"role": "continuity", "path": str(checked(active(earlier)["image"]))})
+            if "spec" in pattern:
+                role = spec.get("role") or pattern["spec"]["pages"][0]
+                prompt = [f"范式方向：{pattern['spec']['direction']}", f"本页角色：{role}"]
+            else:
+                prompt = [f"范式营销切入点：{pattern['angle']}", f"视觉风格：{pattern['style']}",
+                          "质检约束：" + "；".join(pattern["quality"]),
+                          pattern["coverPrompt"] if number is None else "续写提示：" + "；".join(pattern["followupPrompts"])]
+            if visible:
+                prompt.append("商品真实信息：" + "；".join(product["facts"]))
+            if number is None:
+                prompt.append("本候选创意：" + spec["idea"])
+            else:
+                prompt.append("全套大纲：" + "；".join(f"第{p['number']}页 {p['purpose']}" for p in record["outline"]))
+                prompt.append(f"本页是成品第 {number} 页。延续确认首图的摄影与视觉特征。")
+                if spec.get("role") == "证明":
+                    prompt.append("据已有资料说明已核实的信息，不能生成或冒充实拍、对比结果或效果证明。")
+            page.update(prompt="\n".join([*prompt, spec["prompt"]]), references=refs)
         plan = {"productionV2": True, "targetLanguage": record["targetLanguage"], "productLocks": product["locks"], "pages": [page]}
         job = self.root / "jobs" / ("works" if number is not None else "covers") / record["id"] / (
             f"p{number:02d}-v{len(slot['versions'])+1:02d}" if number is not None else slot["id"])
@@ -264,8 +339,11 @@ class Production:
             engine.initialize(SimpleNamespace(job=job, plan_file=plan_path, output_dir=self.root / "unused-engine-exports"))
         engine.execute(SimpleNamespace(command="approve-plan", job=job))
         slot["pending"] = {"job": str(job), "createdAt": now()}
+        if photo is not None:
+            engine.execute(SimpleNamespace(command="attempt", job=job, page=1, reason=None, revision_file=None))
+            slot["pending"]["sourcePhoto"] = photo
         write(path, record)
-        return {"job": str(job), "references": refs}
+        return {"job": str(job), "references": refs, "mode": "source-photo" if photo else "generate"}
 
     def collect(self, data):
         path, record, slot, _, pattern, number = self.slot(data)
@@ -282,14 +360,21 @@ class Production:
         saved = engine.verified_composition(file)
         require(review.get("imageSha256") == file["savedSha256"], "质检与成图指纹不匹配")
         task = attempt.get("task", {})
-        request = read(attempt["requestFile"])
+        photo = pending.get("sourcePhoto")
+        request = read(attempt["requestFile"]) if photo is None else None
+        if photo is not None:
+            require(file["sha256"] == photo["sha256"] and Path(file["path"]) == checked(photo),
+                    "实拍底图与锁定的证明素材不一致")
         started = attempt.get("submissionStartedAt")
         elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(started)).total_seconds() if started else None
         result = {"image": image(saved, path.parent / "assets", file["savedSha256"]), "review": review,
-                  "prompt": request["prompt"], "parameters": {k: request[k] for k in ("model", "size", "quality", "resolution", "n")},
                   "product": record["product"]["id"], "pattern": pattern["id"], "patternVersion": pattern["version"],
                   "job": pending["job"], "attemptId": attempt["id"], "chargedCredits": task.get("chargedCredits"),
                   "elapsedToCollectionSeconds": elapsed, "at": now()}
+        if request is not None:
+            result.update(prompt=request["prompt"], parameters={k: request[k] for k in ("model", "size", "quality", "resolution", "n")})
+        else:
+            result.update(sourcePhoto=photo, chargedCredits="0")
         slot.pop("pending")
         if number is None:
             slot["result"] = result
@@ -324,8 +409,12 @@ class Production:
                 edits = data.get("edits", {})
                 if str(number) in edits:
                     edit = {**work["outline"][number - 1], **edits[str(number)], "number": number}
-                    required_text(edit, ("purpose", "text", "prompt"))
-                    require(edit["purpose"] == work["outline"][number - 1]["purpose"], "单页返工沿用已锁定的大纲职责")
+                    require(isinstance(edit.get("text"), str), "续写页须明确文案，无字用空字符串")
+                    if source_photo(edit, work["product"]) is None:
+                        required_text(edit, ("prompt",))
+                    original = work["outline"][number - 1]
+                    require(edit["purpose"] == original["purpose"] and edit.get("role") == original.get("role"),
+                            "单页返工沿用已锁定的大纲职责")
                     slot["edit"] = edit
             elif action == "rollback":
                 version = data["versions"][str(number)]
@@ -350,6 +439,7 @@ class Production:
     def prepare(self, data):
         _, _, slot, _, _, _ = self.slot(data)
         require(slot.get("pending"), "请先执行 stage")
+        require(not slot["pending"].get("sourcePhoto"), "实拍页直接执行 compose，无需 prepare")
         directory = Path(slot["pending"]["job"])
         args = dict(job=directory, page=1)
         job = engine.execute(SimpleNamespace(command="show", **args))

@@ -15,8 +15,6 @@ import { displayTime, type Board } from "./data"
 
 type View = "library" | "progress" | "product-library"
 
-const localWorkbenchUrl = import.meta.env.DEV ? import.meta.env.VITE_LOCAL_WORKBENCH_URL : undefined
-
 function locationView(): View | null {
   const hash = window.location.hash.slice(1)
   return hash === "library" || hash === "progress" || hash === "product-library"
@@ -117,9 +115,7 @@ export function App() {
     <div className="workbench min-h-svh">
       <header className="site-header" ref={headerRef}>
         <div className="header-inner">
-          {localWorkbenchUrl
-            ? <a className="brand" href={localWorkbenchUrl}>{brand}</a>
-            : <div className="brand">{brand}</div>}
+          <div className="brand">{brand}</div>
           <nav className="main-nav" aria-label="工作台导航">
             <button
               className="nav-item"

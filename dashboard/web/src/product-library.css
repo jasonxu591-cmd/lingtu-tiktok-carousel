@@ -323,6 +323,10 @@
   color: #65616e;
 }
 
+.product-image-product {
+  color: #65616e;
+}
+
 .product-image-info {
   display: grid;
   gap: 5px;

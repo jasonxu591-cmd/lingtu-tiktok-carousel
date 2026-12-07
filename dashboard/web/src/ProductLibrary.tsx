@@ -423,7 +423,7 @@ function ProductMaterials({ product, results, showRank, onTrash }: {
         </ProductDetailDialog>
       )}
       {asset && (
-        <ProductDetailDialog title={`${asset.id} · ${asset.title}`} subtitle={product.id} closeLabel="关闭素材详情"
+        <ProductDetailDialog title={`${asset.id} · ${asset.title}`} closeLabel="关闭素材详情"
           pagePosition={selected?.position}
           onKeyDown={(event) => {
             if (event.altKey || event.ctrlKey || event.metaKey || assetIndex < 0) return
@@ -452,6 +452,7 @@ function ProductMaterials({ product, results, showRank, onTrash }: {
               )}
             </div>
             <div className="product-image-info">
+              <p className="product-image-product">所属产品 · {product.id}</p>
               <p className="product-image-meta">
                 <span>{[asset.mode, asset.color, asset.view, asset.dimensions?.join(" × ")].filter(Boolean).join(" · ")}</span>
                 {assetIndex >= 0 && <span role="status">{assetIndex + 1} / {results.length}</span>}

@@ -10,30 +10,48 @@ python3 <Skill目录>/scripts/remake_v2.py <命令> --root <资产根目录> --i
 
 ## 1. 提取范式
 
-从已有案例或用户给出的完整图集开始。按[案例读取](case-access.md)和[平台提取](creation.md)获得图片与原帖；看完全部页面，按[策划说明](remake-planning.md)分出封面钩子、各页新增信息、风格和商品相关事实。AI 分析后将结构化结果交给 `extract` 保存。原帖文案只记来源，范式正文用跨商品可复用的描述。
+简版范式正文只有 `name`、`pages`、`direction`。每页用一个简短角色描述作用。优先复用钩子、场景、共鸣、痛点、卖点、对比、证明、教程、清单、种草、转化，确有需要可提出新角色。具体文案、提示词、构图和商品出镜安排在生产时按目标商品确定。
 
-`extract` 输入字段为 `id`、`version`、`name`、`categories[]`、`fit`、`angle`、`style`、`coverPrompt`、`structure[]`、`followupPrompts[]`、`quality[]`、`source`。其中 `source` 包含 `origin`、按原帖图序排列的本地 `images[]`，保留作者、正文和来源说明。首张自动归档为参考首图。更新范式提取为新版本。
+```json
+{
+  "id": "sun-shade-selfie-wearable",
+  "version": "v1",
+  "spec": {
+    "name": "场景种草型",
+    "pages": ["钩子", "种草", "证明"],
+    "direction": "从夏日场景引出商品，再用实拍证明一项卖点。"
+  },
+  "pageSequenceSource": "suggested",
+  "source": {"origin": "来源图文或归档链接", "images": ["/absolute/reference.jpg"]}
+}
+```
+
+用 `extract` 保存。单张图的已观察角色记为 `observed_page`，只填一个角色。完整图文按原帖页序提供素材和角色，记为 `observed_post`。从首图推演的后续页另存为 `suggested`。首张来源图归档为参考样例。原帖查找见[案例读取](case-access.md)与[平台提取](creation.md)。老任务可以继续沿用含 `coverPrompt`、`structure` 和 `followupPrompts` 的既有范式记录。
 
 `lifecycle` 用 `id`、`version`、`state` 记录人工决定。状态对应 `draft` 草稿、`testing` 测试中、`enabled` 已启用、`disabled` 已停用。
 
 ## 2. 商品首图池
 
-逐张看商品实拍，按[商品素材规则](product-materials.md)整理事实与素材。`product` 接收 `id`、`version`、`name`、`facts[]`、`locks[]`、原图绝对路径 `images[]`。命令返回已归档原图的位置。供模型使用的原图始终来自私有产品档案签发的限时参考链接。
+首图候选和续写页生成可见的真人风格人脸时，按[人脸真实感](remake-planning.md#人脸真实感)编写各自的 `prompt` 并逐页质检。
 
-`covers` 接收 `batch`、`product`、`productVersion`、`patterns[]`、`targetLanguage`（默认 en）、可选 `study` 与 `test`。均分模式传 `total`，指定模式给每个范式传 `count`。每个范式同时给出 `id`、`version` 和按分配数量策划的 `variants[]`，每项含 `idea`、`purpose`、最终 `text`、画面 `prompt`，可指定 `productImages[]` 为已归档的相关商品原图。默认参考第一张商品原图。确有使用参考首图的权利，而且版式需要视觉参考时，可设 `usePatternCover`。同一范式的不同方案从构图、场景、钩子等方面具体区分。
+逐张看商品实拍，按[商品素材规则](product-materials.md)整理事实与素材。`product` 接收 `id`、`version`、`name`、`facts[]`、`locks[]`、原图绝对路径 `images[]`，可另附证明素材 `evidence[]`，逐张填写 `path`、其能支持的 `claim` 和 `source`。命令返回已归档原图和证明素材的位置。供模型使用的商品原图走私有产品档案签发的限时参考链接。
+
+`covers` 接收 `batch`、`product`、`productVersion`、`patterns[]`、`targetLanguage`（默认 en）、可选 `study` 与 `test`。均分模式传 `total`，指定模式给每个范式传 `count`。每个范式同时给出 `id`、`version` 和按分配数量策划的 `variants[]`，每项含 `idea`、`purpose`、最终 `text`、画面 `prompt`。简版范式的候选要明确 `productVisible`。无商品首图用 `false`，可省略 `productImages` 或填 `[]`，生成请求也没有商品参考和商品外观信息。首图无需叠字时 `text` 填空字符串。首图出商品时可指定已归档的相关原图，省略则用第一张。确有使用参考首图的权利且版式需要视觉参考时，可设 `usePatternCover`，成品首图使用本次新生成图。
 
 按下节生成并逐张收集。给用户展示已通过逐页质检的候选和候选编号。候选未出齐时说明实际进度。出完后结束首图阶段。`select` 接收 `batch`、`candidates[]`、`decision`（`confirmed`、`rejected`、`unselected`）和可选 `reason`，根据客户的实际决定记录。确认后锁定该首图。`screen` 以 `batch` 和可选 `candidates[]` 记录用户已完成筛选、未点选的候选。不要把尚未查看的候选计入认可率。
 
 ## 3. 续写与逐页执行
 
-人工确认和启动作品分别执行。`start` 接收 `id`（作品 ID）、`batch`、`candidate`、`name`、`total`（含首图）、`outline[]`、`outputDir`、`date`（上海当地交付日期）。根据已确认首图、范式和商品资料先定整体大纲。每个大纲项使用从 1 开始的 `number`、`purpose`，后续页还需 `text`、`prompt`。可用 `productImages[]` 选取已归档的相关原图，用 `previous[]` 指定确实需要的已完成前序页码。测试作品的正式导出目标必须位于资产根目录的 `test-deliveries/` 下。生产策略默认 `manual`；仅在业务明确启用自动验收时设 `automatic`，然后由 Skill 在整套质检通过后执行正式导出。
+人工确认和启动作品分别执行。`start` 接收 `id`（作品 ID）、`batch`、`candidate`、`name`、`total`（含首图）、`outline[]`、`outputDir`、`date`（上海当地交付日期）。根据已确认首图、范式和商品资料先定整体大纲。每页用从 1 开始的 `number`、`purpose`，后续页填写 `text`，生成页另填 `prompt`。简版范式的大纲继承页面角色并核对顺序。可用 `productImages[]` 选取商品原图，用 `previous[]` 指定需要的前序页。测试作品的正式交付目录须位于 `test-deliveries/` 下，正式生产默认人工验收。
+
+证明页优先用真实素材。用 `evidenceClaim` 选中能支持该卖点的实拍。只有一份证明素材时，「证明」页可直接沿用。多份同类素材时用 `sourcePhoto` 指定已归档的图片路径。`sourcePhoto` 也可用于其他需要直接排版的实拍页。实拍页用原图本地排版，缺对应证据时用可核实的资料说明，生成图里的演示结果、评价或功效不作真实证明。
 
 每张图执行以下操作，封面用 `{"batch":"…","candidate":"c001"}` 定位，续写用 `{"id":"…","page":2}` 定位：
 
-1. `stage` 建立或恢复该图的独立生成档案，返回 `job` 和参考职责。旧执行器的内部页码固定为 1，实际页码和大纲由 V2 档案记录并写入提示词。
+1. `stage` 建立或恢复页面档案，返回 `job`、参考职责和 `mode`。生成页的旧执行器内部页码为 1，成品页码由 V2 记录。实拍页的 `mode` 为 `source-photo`，直接执行本地 `compose` 和 `review`，然后 `collect`。
 2. 按现有 CLI 工作区、模型目录和计费规则准备出图。给 `prepare` 传定位字段和 `cli`（绝对路径）、`env`（默认 production）、`model`、`size`、`quality`、`resolution`（默认 1K）、`maxCredits`，以及按 `stage` 参考文件路径映射的 `bindings`。每个绑定包含实际 `url`，保留可获取的 `expiresAt` 与 `mediaId`。产品素材、获准用作模型参考的成图走私有商品素材签发；仅对允许公开的参考资产走原有公开上传。局部生成需同时提供商品原图、确认首图及方案指定的前序参考。
 3. 用 `render` 批量提交或查询。输入 `items[]`（多个已准备页面的定位字段）、`operation`（`submit`、`get` 或明确续跑的 `continue`）、`cli` 绝对路径，可选 `env` 和 `parallel`（默认 4）。需要查看单页原始诊断时，用[现有批量执行工具](remake-execution.md)针对对应 `job` 查询。提交不明先查询原任务。明确失败并结算取消后，可由旧执行器在同一 job 创建新的 attempt，再运行 V2 `prepare`。已准备但未提交且链接到期时，用旧执行器 `attempt --revise-unsubmitted --revision-file`，修订文件使用该 job 的第 1 页 spec，注明原因后刷新绑定。批次边界已记录的任务查询原批次。
-4. 保存底图，实际看图后用旧执行器 `compose`、`review` 做本地叠字和 AI 逐页质检。底图问题按原流程只返工本张，叠字问题只改排版。通过后执行 `collect`，保存当前链接的本地结果、指纹、质检和生成信息。V2 状态用 `show` 查询；待复核前序页不能用作新参考。
+4. 保存底图，实际看图后用旧执行器 `compose`、`review` 做本地叠字和 AI 逐页质检，无字页用 `{"blocks":[]}`。底图问题只返工本张，叠字问题只改排版。通过后执行 `collect`，记录结果、指纹、质检、生成信息或实拍卖点与来源。V2 状态用 `show` 查询，待复核前序页须先复核。
 
 ## 4. 整套质检、返工与交付
 
