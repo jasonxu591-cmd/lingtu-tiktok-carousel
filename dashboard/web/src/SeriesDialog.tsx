@@ -33,6 +33,7 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
   const [retry, setRetry] = useState(0)
   const [message, setMessage] = useState("")
   const [copied, setCopied] = useState(false)
+  const [imageCopy, setImageCopy] = useState<{ url: string; status: "copied" | "failed" } | null>(null)
   const [feedbackPage, setFeedbackPage] = useState<number | null>(null)
   const [note, setNote] = useState("")
   const [saving, setSaving] = useState(false)
@@ -42,6 +43,7 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
   const stage = progressStage(series)
   const [broken, setBroken] = useState("")
   const full = current?.image ? imageUrl(series, current) : ""
+  const imageCopyStatus = imageCopy?.url === full ? imageCopy.status : undefined
   const canOpenPlan = series.publication || Boolean(series.reviewToken)
   useEffect(() => {
     const dialog = ref.current!
@@ -114,6 +116,14 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
       setMessage("复制失败，可选中发布计划正文后复制。")
     }
   }
+  async function copyImageAddress() {
+    try {
+      await navigator.clipboard.writeText(new URL(full, window.location.origin).href)
+      setImageCopy({ url: full, status: "copied" })
+    } catch {
+      setImageCopy({ url: full, status: "failed" })
+    }
+  }
   async function confirm(action: "deliver" | "revise" | "discard") {
     if (!series.reviewToken || saving || planEdit) return
     setSaving(true)
@@ -132,11 +142,7 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
       onBoardChange(result)
       setFeedbackPage(null)
       setNote("")
-      if (action === "discard") onClose()
-      if (action === "deliver") {
-        setPlan(null)
-        setTab("plan")
-      }
+      if (action === "deliver" || action === "discard") onClose()
     } catch {
       setMessage("暂时无法确认操作结果，请刷新后查看当前状态。")
     } finally {
@@ -148,6 +154,11 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
     const timer = window.setTimeout(() => setCopied(false), 1800)
     return () => window.clearTimeout(timer)
   }, [copied])
+  useEffect(() => {
+    if (!imageCopy) return
+    const timer = window.setTimeout(() => setImageCopy(null), 1800)
+    return () => window.clearTimeout(timer)
+  }, [imageCopy])
   const move = (step: number) => setIndex(Math.min(Math.max(active + step, 0), pages.length - 1))
   return (
     <dialog
@@ -206,6 +217,15 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
                 <ImageOff size={28} />
                 <p>{full ? "图片暂不可用" : current ? pageLabel[current.status] : "正在准备逐页计划"}</p>
               </div>
+            )}
+            {full && broken !== full && (
+              <button type="button" className="viewer-copy"
+                aria-label={`复制第 ${current.number} 页图片地址`} onClick={copyImageAddress}>
+                {imageCopyStatus === "copied" ? <Check size={15} /> : <Copy size={15} />}
+                <span aria-live="polite">
+                  {imageCopyStatus === "copied" ? "已复制" : imageCopyStatus === "failed" ? "复制失败，重试" : "复制地址"}
+                </span>
+              </button>
             )}
             {pages.length > 0 && (
               <div className="viewer-pager">

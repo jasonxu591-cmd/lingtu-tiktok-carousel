@@ -108,17 +108,31 @@ def register_series(root, path, args, batch):
     summary = args.summary.strip() if args.summary is not None else None
     if summary is not None and (not summary or len(summary) > 120 or len(summary.splitlines()) != 1):
         raise ValueError("系列说明须为一行，最多 120 个字符")
+    details = {}
+    if summary is not None:
+        details["summary"] = summary
+    if args.draft:
+        draft = json.loads(Path(args.draft).read_text(encoding="utf-8"))
+        if (not isinstance(draft, dict)
+                or not isinstance(draft.get("pages"), list) or not draft["pages"]
+                or any(not isinstance(value, str) or not value.strip()
+                       for value in [draft.get("theme"), draft.get("cover"), *draft["pages"]])):
+            raise ValueError("策划草案须填写主题、封面思路及每页安排")
+        details["draft"] = {
+            "theme": draft["theme"].strip(), "cover": draft["cover"].strip(),
+            "pages": [page.strip() for page in draft["pages"]],
+        }
+    if args.cover_job:
+        details["coverJob"] = recorded_path(root, args.cover_job)
     for existing in batch["series"]:
         if all(existing.get(key) == value for key, value in item.items()):
-            if summary is not None and summary != existing.get("summary"):
-                existing["summary"] = summary
+            if any(existing.get(key) != value for key, value in details.items()):
+                existing.update(details)
                 save(path, batch)
             return series_id
         if existing["id"] == series_id or existing["job"] == item["job"]:
             raise ValueError("该系列 ID 或任务目录已在本批登记，请用 show 核对")
-    if summary is not None:
-        item["summary"] = summary
-    batch["series"].append(item)
+    batch["series"].append({**item, **details})
     save(path, batch)
     return series_id
 
@@ -156,6 +170,8 @@ def main():
     series.add_argument("--name", required=True)
     series.add_argument("--job", required=True, help="将传给生成脚本 --job 的任务目录")
     series.add_argument("--summary", help="一句话说明这套图文的主题或商品看点")
+    series.add_argument("--draft", help="策划草案 JSON 文件，包含 theme、cover、pages")
+    series.add_argument("--cover-job", help="首图生成任务目录，供生成进度跟踪")
     attention = commands.add_parser("attention", help="为已登记系列设置或清除待确认事项")
     attention.add_argument("--batch", required=True)
     attention.add_argument("--id", required=True, help="已登记的系列 ID")

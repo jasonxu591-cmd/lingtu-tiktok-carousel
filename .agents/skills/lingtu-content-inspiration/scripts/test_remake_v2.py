@@ -44,6 +44,28 @@ class ProductionTest(unittest.TestCase):
         return self.production.covers(dict(batch=batch, product=product, productVersion="v1",
                                            total=sum(n for _, n in variants), patterns=choices, test=test, study="test-study"))
 
+    def test_local_text_request_keeps_composition_space_and_resumes_older_attempt(self):
+        variant = dict(idea="安全区", purpose="看清商品", text="Look closer", productVisible=False,
+                       prompt="画面上方安全区留出自然空位")
+        self.production.covers(dict(batch="layout", product="dog", productVersion="v1", total=1, test=True,
+                                    patterns=[dict(id="angles", version="v1", variants=[variant])]))
+        staged = self.production.stage(dict(batch="layout", candidate="c001"))
+        args = dict(job=staged["job"], page=1)
+        engine.execute(SimpleNamespace(command="attempt", reason=None, revision_file=None, **args))
+        request_args = SimpleNamespace(command="request", model="fixture", size="9:16",
+                                       quality="fixture", resolution="1K", **args)
+        request_path = Path(engine.execute(request_args)["requestFile"])
+        saved_request = engine.read_json(request_path)
+        self.assertIn(variant["prompt"], saved_request["prompt"])
+        self.assertNotIn("无需预留文字区", saved_request["prompt"])
+        self.assertNotIn(variant["text"], saved_request["prompt"])
+
+        saved_request["prompt"] = saved_request["prompt"].replace("生成构图完整的画面。", "生成构图完整的画面，无需预留文字区。")
+        engine.write_private(request_path, saved_request)
+        original_hash = engine.sha(request_path)
+        self.assertEqual(engine.execute(request_args)["requestFile"], str(request_path))
+        self.assertEqual(engine.sha(request_path), original_hash)
+
     def finish_image(self, item, color):
         stage = self.production.stage(item)
         job = Path(stage["job"])

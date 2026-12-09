@@ -16,7 +16,7 @@ import tempfile
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from threading import Lock
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
@@ -111,6 +111,21 @@ def trash_paths(paths: list[Path]) -> None:
 
 def move_to_trash(folder: Path) -> None:
     trash_paths([folder])
+
+
+def copy_folder_paths(paths: list[Path]) -> None:
+    script = r"""
+    ObjC.import('AppKit');
+    function run(paths) {
+        const clipboard = $.NSPasteboard.generalPasteboard;
+        clipboard.clearContents;
+        if (!clipboard.setStringForType(paths.join('\n'), $.NSPasteboardTypeString)) {
+            throw Error('无法写入剪贴板');
+        }
+    }
+    """
+    subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script, *map(str, paths)],
+                   check=True, capture_output=True, timeout=10)
 
 
 def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only: bool = False) -> FastAPI:
@@ -247,6 +262,21 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
         except (OSError, sqlite3.Error):
             log.exception("批量移到废纸篓失败")
             raise HTTPException(503, "批量移除中断，请刷新后查看结果") from None
+
+    @app.post("/api/series/copy")
+    def copy_batch(ids: Annotated[list[str], Field(min_length=1)], request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请从本机成品库复制图文")
+        if sys.platform != "darwin":
+            raise HTTPException(501, "批量复制目前仅支持 macOS")
+        try:
+            folders = index.delivery_folders(ids)
+            copy_folder_paths(folders)
+        except LookupError as error:
+            raise HTTPException(409, str(error)) from None
+        except (OSError, sqlite3.Error, subprocess.SubprocessError):
+            raise HTTPException(503, "暂时无法复制成品，请重试") from None
+        return {"count": len(folders)}
 
     @app.post("/api/progress/remove")
     def remove_progress(entries: dict[str, ProgressRemoval], request: Request):

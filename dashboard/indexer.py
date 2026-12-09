@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS batches (
 CREATE TABLE IF NOT EXISTS series (
     id TEXT PRIMARY KEY, batch_id TEXT, product TEXT, name TEXT, day TEXT,
     status TEXT, updated_at TEXT, folder TEXT, publication TEXT, output_root TEXT,
-    attention TEXT, summary TEXT
+    attention TEXT, summary TEXT, draft TEXT
 );
 CREATE TABLE IF NOT EXISTS pages (
     series_id TEXT, number INTEGER, status TEXT, image TEXT, image_root TEXT,
@@ -173,7 +173,7 @@ class Index:
         with closing(sqlite3.connect(self.db)) as conn:
             conn.executescript(SCHEMA)
             columns = {row[1] for row in conn.execute("PRAGMA table_info(series)")}
-            for column in ("attention", "summary"):
+            for column in ("attention", "summary", "draft"):
                 if column not in columns:
                     conn.execute(f"ALTER TABLE series ADD COLUMN {column} TEXT")
 
@@ -329,6 +329,7 @@ class Index:
                 name = entry.get("name") if isinstance(entry.get("name"), str) else entry["id"]
                 attention = entry.get("attention") if isinstance(entry.get("attention"), str) else ""
                 summary = entry.get("summary") if isinstance(entry.get("summary"), str) else ""
+                draft_info = mapping(entry.get("draft"))
                 pages, modified, folder, record = (), manifest_time, None, None
                 work = {}
                 if jobdir and inside(jobdir, jobdir) and jobdir.is_dir():
@@ -362,6 +363,16 @@ class Index:
                 status = series_status(pages)
                 if work and all(n == 1 or state == "planned" for n, state, _, _ in pages):
                     status = "planning"
+                if draft_info:
+                    cover_job = location(entry.get("coverJob"), self.root)
+                    if status == "planning" and cover_job and cover_job.is_dir():
+                        cover_journal = cover_job / "job.json"
+                        cover_pages = self._job_pages(cover_job, self._json(cover_journal))
+                        if any(state != "planned" for _, state, _, _ in cover_pages):
+                            status = "generating"
+                    if not pages:
+                        pages = tuple((n, "planned", None, None)
+                                      for n, _ in enumerate(draft_info.get("pages", []), 1))
                 if record:
                     modified = max(modified, record[0])
                     pages = record[1]
@@ -375,7 +386,9 @@ class Index:
                     folder = None
                 values = (key, batch, product, name, day, status, modified, self._store_path(folder),
                           self._store_path(folder / "发布计划.md") if folder else None,
-                          self._store_path(output) if folder else None, attention, summary)
+                          self._store_path(output) if folder else None, attention, summary,
+                          json.dumps({**draft_info, "seriesId": entry["id"]}, ensure_ascii=False)
+                          if draft_info else None)
                 series[key] = (values, pages)
                 updated = max(updated, modified)
             batches[batch] = (batch, product, public_source(data.get("source")), target, updated)
@@ -430,7 +443,7 @@ class Index:
                 continue
             key = identity("delivery", self._store_path(folder))
             values = (key, None, output.parent.name, match[2], output.name, "delivered", record[0],
-                      self._store_path(folder), self._store_path(plan), self._store_path(output), "", "")
+                      self._store_path(folder), self._store_path(plan), self._store_path(output), "", "", None)
             series[key] = (values, record[1])
         return batches, series
 
@@ -456,7 +469,7 @@ class Index:
                     for key, item in series.items():
                         if item != old_series.get(key):
                             values, pages = item
-                            conn.execute("INSERT OR REPLACE INTO series VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", values)
+                            conn.execute("INSERT OR REPLACE INTO series VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", values)
                             conn.execute("DELETE FROM pages WHERE series_id=?", (key,))
                             conn.executemany("INSERT INTO pages VALUES (?,?,?,?,?)",
                                              [(key,) + page for page in pages])
@@ -625,7 +638,7 @@ class Index:
             series = {}
             products = {b["product"] for b in batches.values()}
             for row in conn.execute("SELECT * FROM series ORDER BY day DESC, updated_at DESC, name, id"):
-                key, batch_id, product, name, day, status, updated, folder, publication, _, attention, summary = row
+                key, batch_id, product, name, day, status, updated, folder, publication, _, attention, summary, draft = row
                 series[key] = dict(id=key, batchId=batch_id, product=product, name=name, date=day,
                                    status=status, updatedAt=updated, pages=[], publication=bool(publication),
                                    folder=bool(folder), trashable=status == "delivered" and
@@ -634,6 +647,8 @@ class Index:
                     series[key]["progressHidden"] = True
                 if attention:
                     series[key]["attention"] = attention
+                if draft and status == "planning":
+                    series[key]["draft"] = json.loads(draft)
                 if isinstance(summary, str) and summary.strip() and status != "trashed":
                     series[key]["summary"] = summary.strip()
                 products.add(product)
@@ -678,6 +693,20 @@ class Index:
                 if inside(folder, root) and folder.is_dir():
                     return folder
         return None
+
+    def delivery_folders(self, ids):
+        with self._lock:
+            self.sync()
+            folders = []
+            for series_id in dict.fromkeys(ids):
+                item = self._previous[1].get(series_id)
+                if not item or item[0][5] != "delivered":
+                    raise LookupError("所选成品已变更，请刷新后重新选择")
+                folder = self.folder(series_id)
+                if not self._local_delivery(folder):
+                    raise LookupError("所选成品目录已变更，请刷新后重新选择")
+                folders.append(folder)
+            return folders
 
     def publication(self, series_id):
         with self._lock:

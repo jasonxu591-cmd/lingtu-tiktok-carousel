@@ -3,13 +3,14 @@ import useSWR from "swr"
 import {
   ArrowUpToLine,
   CircleAlert,
+  CircleCheck,
   LoaderCircle,
   RefreshCw,
 } from "lucide-react"
 import { CliStatus } from "./CliStatus"
 import { Library } from "./Library"
 import { ProductLibrary } from "./ProductLibrary"
-import { Progress } from "./Progress"
+import { PlanningDraftDialog, Progress } from "./Progress"
 import { SeriesDialog } from "./SeriesDialog"
 import { displayTime, type Board } from "./data"
 
@@ -42,6 +43,8 @@ export function App() {
   const [product, setProduct] = useState("")
   const [selected, setSelected] = useState<string | null>(null)
   const [showBackToTop, setShowBackToTop] = useState(false)
+
+  const [notification, setNotification] = useState<{ id: number; message: string; tone: "success" | "warning" } | null>(null)
 
   const headerRef = useRef<HTMLElement>(null)
 
@@ -84,6 +87,12 @@ export function App() {
     if (board && view === null) setView(activeView)
   }, [activeView, board, view])
 
+  useEffect(() => {
+    if (!notification) return
+    const timer = window.setTimeout(() => setNotification(null), 3000)
+    return () => window.clearTimeout(timer)
+  }, [notification])
+
   const selectedSeries = series.find((item) => selected === item.id)
   const selectedSource = selectedSeries && (
     board?.batches.find((batch) => batch.id === selectedSeries.batchId)?.source ||
@@ -92,6 +101,9 @@ export function App() {
   const productLibrary = activeView === "product-library"
   const library = activeView === "library"
   const refresh = () => { void mutate() }
+  function notify(message: string, tone: "success" | "warning" = "success") {
+    setNotification((previous) => ({ id: (previous?.id ?? 0) + 1, message, tone }))
+  }
   function go(next: View, filter?: string) {
     setView(next)
     setSelected(null)
@@ -186,15 +198,26 @@ export function App() {
                   product={product}
                   onProduct={setProduct}
                   onSelect={setSelected}
+                  onNotify={notify}
                   onBoardChange={(next) => { void mutate(next, { revalidate: false }) }}
                 />
               ) : (
-                <Progress series={progress} onSelect={setSelected}
+                <Progress series={progress} onSelect={setSelected} onSuccess={notify}
                   onBoardChange={(next) => { void mutate(next, { revalidate: false }) }} />
               ))}
           </div>
         )}
       </main>
+      <div className="workbench-notification" role="status">
+        {notification && (
+          <p className={`workbench-toast ${notification.tone}`} key={notification.id}>
+            {notification.tone === "warning"
+              ? <CircleAlert size={18} aria-hidden="true" />
+              : <CircleCheck size={18} aria-hidden="true" />}
+            {notification.message}
+          </p>
+        )}
+      </div>
       {showBackToTop && (
         <button
           type="button"
@@ -209,7 +232,10 @@ export function App() {
           <ArrowUpToLine size={19} aria-hidden="true" />
         </button>
       )}
-      {selectedSeries && (
+      {selectedSeries?.draft ? (
+        <PlanningDraftDialog key={selectedSeries.id} series={selectedSeries} onClose={() => setSelected(null)} />
+      ) : selectedSeries && (
+
         <SeriesDialog key={selectedSeries.id} series={selectedSeries} source={selectedSource}
           onClose={() => setSelected(null)} onBoardChange={(next) => { void mutate(next, { revalidate: false }) }} />
       )}

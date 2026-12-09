@@ -592,8 +592,10 @@ class Production:
             write(path, work)
         return {"saved": [w["id"] for _, w in changes]}
 
-    def export(self, data, preview):
+    def export(self, data, preview, *, confirmed=False):
         path = self.path("works", data["id"])
+        if not preview and not confirmed:
+            engine.require_board_confirmation(path.parent)
         work = read(path)
         snapshot = images(work)
         state = status(work)

@@ -272,3 +272,49 @@
 .progress-card-steps[data-stage="review"] {
   --step-color: #934919;
 }
+
+.detail-dialog.progress-draft-dialog {
+  width: min(40rem, calc(100% - 24px));
+  overflow: auto;
+}
+
+.progress-card[data-draft="true"] .progress-card-button {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.progress-card-cover {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-block: 4px 8px;
+  color: #56505f;
+  font-size: .8rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.progress-draft-content {
+  display: grid;
+  gap: 16px;
+  padding: 16px 20px 20px;
+  overflow-wrap: anywhere;
+}
+
+.progress-draft-content h3 {
+  margin-block-end: 4px;
+  font-weight: 650;
+}
+
+.progress-draft-content ol {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 1.5em;
+  list-style: decimal;
+}
+
+.progress-copy-content textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #d7d1df;
+  border-radius: 6px;
+  resize: vertical;
+}

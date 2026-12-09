@@ -4,7 +4,11 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from dashboard import track
+from dashboard.delivery import engines
 from dashboard.indexer import Index, ReviewConflict
 
 
@@ -36,6 +40,36 @@ class IndexTest(unittest.TestCase):
             "outputDir": str(self.output.relative_to(self.root)), "createdAt": "2026-12-04T09:00:00+08:00",
             "series": [{"id": "one", "name": "咖啡桌", "job": ".work/咖啡桌", "attention": "请确认页数"}],
         })
+
+    def test_only_series_with_a_submitted_cover_leaves_planning(self):
+        self.register()
+        manifest = self.root / ".dashboard/batches/first.json"
+        batch = json.loads(manifest.read_text())
+        batch["series"].clear()
+        batch["target"] = 5
+        for n in range(1, 6):
+            series_id = f"s{n:02d}"
+            draft = self.root / f"{series_id}.json"
+            self.write(draft, {"theme": f"主题 {n}", "cover": "用实拍展示细节", "pages": ["封面", "商品对比"]})
+            track.register_series(self.root, manifest, SimpleNamespace(
+                id=series_id, name=f"方案 {n}", job=f".work/works/{series_id}", summary=None,
+                draft=draft, cover_job=f".work/jobs/covers/{series_id}/c001",
+            ), batch)
+        self.assertEqual(len(self.board()["series"]), 5)
+        self.assertTrue(all(item["stage"] == "planning" for item in self.board()["series"]))
+        cover_job = self.root / ".work/jobs/covers/s03/c001/job.json"
+        journal = {"pages": [{"number": 1, "attempts": [{"task": {"state": "quoted"}}]}]}
+        self.write(cover_job, journal)
+        self.assertTrue(all(item["stage"] == "planning" for item in self.board()["series"]))
+        journal["pages"][0]["attempts"][0]["task"]["state"] = "submitted"
+        self.write(cover_job, journal)
+        items = self.board()["series"]
+        self.assertEqual([item["name"] for item in items if item["stage"] == "generating"], ["方案 3"])
+        self.assertEqual({item["draft"]["seriesId"] for item in items if item["stage"] == "planning"},
+                         {"s01", "s02", "s04", "s05"})
+        draft = next(item["draft"] for item in items if item["name"] == "方案 5")
+        self.assertEqual(draft, {"seriesId": "s05", "theme": "主题 5", "cover": "用实拍展示细节",
+                                 "pages": ["封面", "商品对比"]})
 
     def test_review_waits_for_all_pages_then_exports_only_after_confirmation(self):
         from PIL import Image
@@ -70,7 +104,11 @@ class IndexTest(unittest.TestCase):
         ready = self.board()["series"][0]
         self.assertTrue(ready["canDeliver"])
         self.assertEqual(self.index.publication(ready["id"]), draft)
+        legacy, _ = engines()
+        with patch.object(legacy, "BOARD_ROOT", self.root), self.assertRaisesRegex(ValueError, "确认交付"):
+            legacy.deliver(self.job, job, SimpleNamespace(publication_file=draft, name="咖啡桌", date="2026-12-04"))
         self.assertFalse(self.folder.exists())
+        self.assertEqual(self.board()["series"][0]["stage"], "review")
 
         board = self.index.review_series(ready["id"], ready["reviewToken"], "revise", 2, "第二页换个角度")
         waiting = board["series"][0]
@@ -141,7 +179,11 @@ class IndexTest(unittest.TestCase):
         text = "## 购物车标题\n咖啡桌\n\n## 发布内容\n发布文案\n"
         ready = self.index.save_publication(waiting["id"], publication["version"], text)["series"][0]
         self.assertTrue(ready["canDeliver"])
+        legacy, v2 = engines()
+        with patch.object(legacy, "BOARD_ROOT", self.root), self.assertRaisesRegex(ValueError, "确认交付"):
+            v2.Production(work_root).export({"id": "one", "publication": str(workdir / "发布计划.md")}, preview=False)
         self.assertFalse(self.folder.exists())
+        self.assertEqual(self.board()["series"][0]["stage"], "review")
         result = self.index.review_series(ready["id"], ready["reviewToken"], "deliver")
         self.assertEqual(result["series"][0]["stage"], "delivered")
         self.assertEqual((self.folder / "01.jpg").read_bytes(), image.read_bytes())

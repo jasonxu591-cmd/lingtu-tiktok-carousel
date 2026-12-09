@@ -24,7 +24,7 @@ def export(directory, output, draft, name, day, expected, work):
         with legacy.journal(directory) as (root, job):
             if job != expected or Path(job["outputDir"]).resolve() != output:
                 raise ValueError("任务已更新，请刷新后再确认")
-            legacy.deliver(root, job, SimpleNamespace(publication_file=draft, name=name, date=day))
+            legacy.deliver(root, job, SimpleNamespace(publication_file=draft, name=name, date=day), confirmed=True)
         return
 
     production = v2.Production(directory.parent.parent)
@@ -35,4 +35,4 @@ def export(directory, output, draft, name, day, expected, work):
         if v2.status(current) == "awaiting-human":
             production.accept({"works": [{"id": current["id"], "revision": current["revision"],
                                          "images": v2.images(current), "decision": "pass"}]})
-        production.export({"id": current["id"], "publication": str(draft)}, preview=False)
+        production.export({"id": current["id"], "publication": str(draft)}, preview=False, confirmed=True)

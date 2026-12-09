@@ -6,7 +6,7 @@
 python3 <Skill目录>/scripts/remake_v2.py <命令> --root <资产根目录> --input <本次输入.json>
 ```
 
-`--input` 内容中的文件路径使用绝对路径。固定根目录与各 ID 后再继续原任务。数据分为 `patterns`、`products`、`covers`、`works`、`jobs`、`previews`；不要放入 Skill 代码目录。用户交付按项目规则选择输出目录。正式复刻仍按[项目工作流](../../../../工作流.md#看板批次登记)登记，选择首图后再登记作品。本地 V2 档案用于查询生产状态。
+`--input` 内容中的文件路径使用绝对路径。固定根目录与各 ID 后再继续原任务。数据分为 `patterns`、`products`、`covers`、`works`、`jobs`、`previews`；不要放入 Skill 代码目录。用户交付按项目规则选择输出目录。正式复刻仍按[项目工作流](../../../../工作流.md#看板批次登记)登记。已[先策划登记](../../../../工作流.md#先策划选中后生成)的系列沿用其作品 ID 和首图任务目录。其他系列在选择首图后登记作品。本地 V2 档案用于查询生产状态。
 
 ## 1. 提取范式
 
@@ -56,7 +56,7 @@ python3 <Skill目录>/scripts/remake_v2.py <命令> --root <资产根目录> --i
 ## 4. 整套质检、返工与交付
 
 - 用 `show` 取得作品 `revision`、图片指纹数组 `images` 和各页位置。逐张看实际图，再检查整套是否兑现首图承诺、商品真实、视觉一致、叙事连贯及事实有依据。向 `suite-review` 提交 `id`、`revision`、`images`、`decision`（`pass` 或 `rework`）、`notes` 及布尔 `checks`，字段为 `cover_promise`、`product_consistent`、`visual_consistent`、`narrative_coherent`、`facts_supported`。
-- `preview` 用 `id` 导出待人工验收图片。人工完成验收后，`accept` 用 `works[]` 批量提交，每项含 `id`、`revision`、`images` 和 `decision`。驳回填写 `pages[]` 和 `reason`；包含首图时该作品终止，换图需重新确认并新建。
+- `preview` 用 `id` 导出待人工验收图片。已登记作品在工作台完成验收。独立运行时，人工完成验收后，`accept` 用 `works[]` 批量提交，每项含 `id`、`revision`、`images` 和 `decision`。驳回填写 `pages[]` 和 `reason`；包含首图时该作品终止，换图需重新确认并新建。
 - `rework`、`retain`、`rollback` 输入 `id`、`pages[]`、`reason`。返工可用 `edits` 按页码覆盖构图、叠字或素材选择，页面职责沿用全局大纲。回退另外传 `versions`，以页码对应历史版本号。保留待复核页需要先实际看图，注明理由。变更后的全组要重新质检和验收。
-- `deliver` 输入 `id` 和 `publication`（待发布计划 Markdown 的绝对路径），沿用已有交付格式。V2 预览绝不能用旧脚本的交付指令绕过作品验收。
+- 已登记作品把 `发布计划.md` 保存到作品档案，由用户在「待确认」中点击「确认交付」后导出。独立运行且未登记的作品由人工验收后使用 `deliver`，传入 `id` 和 `publication`（待发布计划 Markdown 的绝对路径）。
 - `metrics` 用 `study` 汇总已筛选首图的认可率、完整作品的验收率、可核实的单套交付算力、人工干预和提交次数。核对未知结算数。技术试验和后续业务测试分别用不同的 study ID。

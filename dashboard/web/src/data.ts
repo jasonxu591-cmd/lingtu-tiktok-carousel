@@ -22,6 +22,7 @@ export interface Series {
   pages: Page[]
   attention?: string
   summary?: string
+  draft?: { seriesId: string; theme: string; cover: string; pages: string[] }
   publication: boolean
   folder: boolean
   trashable: boolean

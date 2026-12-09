@@ -22,6 +22,7 @@ CHECKS = ("text_correct", "product_consistent", "language_correct", "mobile_read
 LOCAL_TEXT = "local"
 ROLES = {"layout": "只参考页面作用、构图、色彩和文字层级，不复制人物、品牌、原文案、水印或独特插画", "product": "本次用户素材，保持商品 SKU、颜色、包装、配件及有依据的人物身份", "continuity": "本组已验收页，只用于连续性，不能取代用户原始商品素材"}
 STATES = {"quoted", "submitting", "queued", "submitted", "processing", "finalizing", "completed", "failed", "pending", "outcome_unknown"}
+BOARD_ROOT = (Path(__file__).resolve().parent / "../../../..").resolve()
 
 def require(value, message):
     if not value:
@@ -32,6 +33,15 @@ def read_json(path):
     path = Path(path)
     require(path.is_file() and not path.is_symlink() and path.stat().st_size <= 2 * 1024 * 1024, "JSON 文件不存在、为链接或超过 2 MB")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def require_board_confirmation(directory):
+    for manifest in (BOARD_ROOT / ".dashboard" / "batches").glob("*.json"):
+        batch = read_json(manifest)
+        for entry in batch.get("series", []):
+            job = entry.get("job")
+            if job and (BOARD_ROOT / job).resolve() == directory:
+                raise ValueError("请在工作台的「待确认」中打开这套图文，点击「确认交付」")
 
 
 def write_private(path, data):
@@ -300,7 +310,7 @@ def execute(args):
                 prompt_parts.append("本页不出现商品，不额外补画商品。")
             prompt_parts.extend([
                 "画面与构图：" + spec["prompt"],
-                ("生成构图完整的画面，无需预留文字区。不要添加标题、字幕、贴纸文字或任何后期文案。"
+                ("生成构图完整的画面。不要添加标题、字幕、贴纸文字或任何后期文案。"
                  "保留商品参考图上原有且真实的印字、标识与刻字。" if local_text else
                  "图中文字须逐字使用（不得增加其他文字）：\n" + spec["text"]),
                 "禁止复制原作者身份、水印、原品牌与原商品；不生成无依据的价格、功效、评价或效果证明。",
@@ -308,7 +318,12 @@ def execute(args):
             request = {"model": args.model, "size": args.size, "resolution": args.resolution, "quality": args.quality, "n": 1, "prompt": "\n".join(prompt_parts), "image_urls": urls}
             target = root / ("page-%02d-%s-request.json" % (args.page, attempt["id"]))
             if target.exists():
-                require(read_json(target) == request, "同一 attempt 的请求不可修改")
+                existing = read_json(target)
+                # Keep the saved request and hash when resuming older local-text attempts.
+                if local_text and existing != request:
+                    prompt_parts[-2] = prompt_parts[-2].replace("生成构图完整的画面。", "生成构图完整的画面，无需预留文字区。", 1)
+                    request["prompt"] = "\n".join(prompt_parts)
+                require(existing == request, "同一 attempt 的请求不可修改")
             else:
                 write_private(target, request)
             attempt["requestFile"] = str(target)
@@ -521,7 +536,9 @@ def jpeg(source, destination):
         background.save(destination, "JPEG", quality=95)
 
 
-def deliver(root, job, args):
+def deliver(root, job, args, *, confirmed=False):
+    if not confirmed:
+        require_board_confirmation(root)
     require(not job["plan"].get("productionV2"), "V2 单页档案须通过整套验收后由 V2 导出")
     require(not job.get("delivery"), "本任务已交付；新版本使用新档案，不覆盖旧成品")
     sources = []

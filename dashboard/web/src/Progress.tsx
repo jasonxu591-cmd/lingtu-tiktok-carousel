@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react"
-import { Check, ChevronDown, ImageIcon, Workflow } from "lucide-react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { Check, ChevronDown, Copy, ImageIcon, Workflow, X } from "lucide-react"
 import { imageUrl, productName, progressLabel, progressStage, type Board, type ProgressStage, type Series } from "./data"
 import { TrashDialog } from "./Library"
 import { Select } from "./Select"
@@ -10,6 +10,7 @@ interface Props {
   series: Series[]
   onSelect: (id: string) => void
   onBoardChange: (board: Board) => void
+  onSuccess: (message: string) => void
 }
 
 const steps = [
@@ -18,11 +19,9 @@ const steps = [
   ["review", "确认"],
   ["delivered", "交付"],
 ] as const
-const filters = [...steps.map(([stage]) => stage), "all"] as const
-const stageOrder: ProgressStage[] = ["review", "generating", "planning", "delivered"]
 
-export function Progress({ series, onSelect, onBoardChange }: Props) {
-  const [filter, setFilter] = useState<(typeof filters)[number]>(() => {
+export function Progress({ series, onSelect, onBoardChange, onSuccess }: Props) {
+  const [filter, setFilter] = useState<ProgressStage>(() => {
     const stages = new Set(series.map(progressStage))
     return steps.find(([stage]) => stages.has(stage))?.[0] ?? "delivered"
   })
@@ -31,6 +30,7 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
   const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null)
   const [trashTarget, setTrashTarget] = useState<Series[]>([])
   const [trashResult, setTrashResult] = useState("")
+  const [manualCopy, setManualCopy] = useState("")
   const products = [...new Set(series.map((item) => item.product))]
     .sort((a, b) => productName(a).localeCompare(productName(b), "zh-CN") || a.localeCompare(b))
   const activeProducts = selectedProducts.filter((product) => products.includes(product))
@@ -39,30 +39,23 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
   const filterDate = dates.includes(date) ? date : ""
   const matching = productMatches
     .filter((item) => !filterDate || item.date === filterDate)
-    .sort((a, b) => stageOrder.indexOf(progressStage(a)) - stageOrder.indexOf(progressStage(b))
-      || b.updatedAt.localeCompare(a.updatedAt))
-  const byStage = {
-    all: matching,
-    planning: matching.filter((item) => progressStage(item) === "planning"),
-    generating: matching.filter((item) => progressStage(item) === "generating"),
-    review: matching.filter((item) => progressStage(item) === "review"),
-    delivered: matching.filter((item) => progressStage(item) === "delivered"),
-  }
-  const visible = byStage[filter]
-  const selectable = visible.filter(canRemove)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const byStage: Record<ProgressStage, Series[]> = { planning: [], generating: [], review: [], delivered: [] }
+  for (const item of matching) byStage[progressStage(item)].push(item)
+  const results = byStage[filter]
+  const selectable = results.filter(canRemove)
   const selected = selectable.filter((item) => selectedIds?.has(item.id))
+  const draftsToGenerate = selected.filter((item) => item.batchId && item.draft)
   const allSelected = selectable.length > 0 && selected.length === selectable.length
   const hasFilters = Boolean(activeProducts.length || filterDate)
-  const filtered = filter !== "all" || hasFilters
 
   function reset() {
-    setFilter("all")
     setSelectedProducts([])
     setDate("")
-    clearSelected()
+    resetResults()
   }
 
-  function clearSelected() {
+  function resetResults() {
     setSelectedIds((current) => current && new Set())
   }
 
@@ -80,6 +73,21 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
     setTrashTarget(items)
   }
 
+  async function copyGeneration() {
+    if (!draftsToGenerate.length) return
+    const text = [
+      `请按项目《工作流》的「先策划，选中后生成」生成以下 ${draftsToGenerate.length} 套图文。读取原批次的策划草案，沿用原批次、系列 ID 和交付目录，仅推进下列系列。`,
+      ...draftsToGenerate.map((item) =>
+        `- 批次 ${item.batchId} / 系列 ${item.draft?.seriesId}：${item.name}`),
+    ].join("\n")
+    try {
+      await navigator.clipboard.writeText(text)
+      onSuccess(`已复制 ${draftsToGenerate.length} 套的生成指令，粘贴到 Agent 对话即可开始`)
+    } catch {
+      setManualCopy(text)
+    }
+  }
+
   function completeRemove(board: Board, failures: Record<string, string>) {
     onBoardChange(board)
     const failedIds = Object.keys(failures)
@@ -93,19 +101,19 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
   }
 
   return (
-    <section aria-label="生成进度">
+    <section className="progress" aria-label="生成进度">
       <div className="sticky-controls">
         <div className="progress-toolbar">
           <div className="tabs progress-filters" role="group" aria-label="图文状态筛选">
-            {filters.map((id) => {
+            {steps.map(([id]) => {
               const count = byStage[id].length
               return (
                 <button type="button" key={id} className={filter === id ? "active" : ""}
                   aria-pressed={filter === id} onClick={() => {
-                    if (filter !== id) clearSelected()
+                    if (filter !== id) resetResults()
                     setFilter(id)
                   }}>
-                  {id === "all" ? "全部" : progressLabel[id]}
+                  {progressLabel[id]}
                   {count > 0 && <span className="progress-filter-count">{count}</span>}
                 </button>
               )
@@ -115,7 +123,7 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
             {products.length > 0 && (
               <ProductFilter products={products} selected={activeProducts} onChange={(next) => {
                 setSelectedProducts(next)
-                clearSelected()
+                resetResults()
               }} />
             )}
             <div className="progress-date-filter">
@@ -123,7 +131,7 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
                 options={[{ value: "", label: "全部日期" }, ...dates.map((value) => ({ value, label: value }))]}
                 onChange={(value) => {
                   setDate(value)
-                  clearSelected()
+                  resetResults()
                 }} />
             </div>
             <button type="button" className="outline-btn filter-reset-button" onClick={reset}>重置</button>
@@ -138,9 +146,16 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
             <div className="library-selection">
               <button type="button" className="outline-btn" disabled={!selectable.length}
                 onClick={() => setSelectedIds(new Set(allSelected ? [] : selectable.map((item) => item.id)))}>
-                {allSelected ? "取消全选" : `全选${filtered ? "筛选结果" : ""}（${selectable.length}）`}
+                {allSelected ? "取消全选" : `全选筛选结果（${selectable.length}）`}
               </button>
               <span role="status">已选 {selected.length} 套</span>
+              {filter === "planning" && selectable.some((item) => item.draft) && (
+                <button type="button" className="outline-btn" disabled={!draftsToGenerate.length}
+                  onClick={() => void copyGeneration()}>
+                  <Copy size={15} aria-hidden="true" /> 复制给 Agent
+                  {draftsToGenerate.length > 0 && `（${draftsToGenerate.length}）`}
+                </button>
+              )}
               <button type="button" className="outline-btn selection-trash" disabled={!selected.length}
                 onClick={() => confirmRemove(selected)}>移除选中</button>
               <button type="button" className="outline-btn" onClick={() => setSelectedIds(null)}>取消</button>
@@ -149,9 +164,9 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
         )}
       </div>
       {trashResult && <p className="library-trash-result" role="status">{trashResult}</p>}
-      {visible.length ? (
+      {results.length ? (
         <div className="progress-list">
-          {visible.map((item) => (
+          {results.map((item) => (
             <SeriesCard key={item.id} series={item}
               selected={selectedIds && canRemove(item) ? selectedIds.has(item.id) : undefined}
               onSelect={() => selectedIds && canRemove(item) ? toggleSelected(item.id) : onSelect(item.id)}
@@ -162,13 +177,37 @@ export function Progress({ series, onSelect, onBoardChange }: Props) {
         <div className="empty">
           <Workflow size={32} />
           <h2>{series.length && hasFilters ? "暂无符合筛选条件的图文"
-            : filter === "all" ? "暂无图文" : `暂无${progressLabel[filter]}的图文`}</h2>
+            : `暂无${progressLabel[filter]}的图文`}</h2>
           {!series.length && <p>在 Codex 中开始新的图文复刻后，可以在这里跟进。</p>}
         </div>
       )}
       {trashTarget.length > 0 && <TrashDialog items={trashTarget} progress
         onClose={() => setTrashTarget([])} onSuccess={completeRemove} />}
+      {manualCopy && <ProgressDialog title="手动复制生成指令" closeLabel="关闭手动复制"
+        onClose={() => setManualCopy("")}>
+        <div className="progress-draft-content progress-copy-content">
+          <textarea aria-label="生成指令" rows={Math.min(12, manualCopy.split("\n").length + 2)}
+            readOnly value={manualCopy} onFocus={(event) => event.currentTarget.select()} />
+        </div>
+      </ProgressDialog>}
     </section>
+  )
+}
+
+export function PlanningDraftDialog({ series, onClose }: { series: Series; onClose: () => void }) {
+  const draft = series.draft
+  if (!draft) return null
+  return (
+    <ProgressDialog title={series.name} subtitle={productName(series.product)}
+      closeLabel="关闭策划草案" onClose={onClose}>
+      <div className="progress-draft-content">
+        <section><h3>主题</h3><p>{draft.theme}</p></section>
+        <section><h3>封面思路</h3><p>{draft.cover}</p></section>
+        <section><h3>逐页安排</h3>
+          <ol>{draft.pages.map((page, index) => <li key={index}>{page}</li>)}</ol>
+        </section>
+      </div>
+    </ProgressDialog>
   )
 }
 
@@ -258,11 +297,11 @@ function SeriesCard({ series, selected, onSelect, onRemove }: {
   const currentStep = steps.findIndex(([id]) => id === stage)
 
   return (
-    <article className="progress-card" data-selected={selected}>
+    <article className="progress-card" data-selected={selected} data-draft={Boolean(series.draft)}>
       <button type="button" className="progress-card-button" onClick={onSelect} aria-pressed={selected}>
-        <span className="progress-thumb">
+        {!series.draft && <span className="progress-thumb">
           {cover ? <img loading="lazy" decoding="async" src={imageUrl(series, cover, true)} alt="" /> : <ImageIcon size={19} aria-hidden="true" />}
-        </span>
+        </span>}
         <span className="progress-card-info">
           {stage !== "delivered" && (
             <>
@@ -281,7 +320,13 @@ function SeriesCard({ series, selected, onSelect, onRemove }: {
             <small>{productName(series.product)}</small>
             {stage === "delivered" && <small className="progress-card-delivered">{progressLabel[stage]}</small>}
           </span>
-          {series.summary && <span className="progress-card-summary">{series.summary}</span>}
+          {series.draft ? (
+            <>
+              <span className="progress-card-summary">{series.draft.theme}</span>
+              <span className="progress-card-cover">{series.draft.cover}</span>
+              <small>{series.draft.pages.length} 页 · 查看策划</small>
+            </>
+          ) : series.summary && <span className="progress-card-summary">{series.summary}</span>}
           {stage === "generating" && <small>出图 {generated}/{pages.length}{issues > 0 && ` · ${issues} 页需处理`}</small>}
           {feedback > 0 && <small className="attention-note">{feedback} 页有修改意见</small>}
         </span>
@@ -291,5 +336,38 @@ function SeriesCard({ series, selected, onSelect, onRemove }: {
       {onRemove && <button type="button" className="outline-btn progress-card-remove"
         aria-label={`移除「${series.name}」`} onClick={onRemove}>移除</button>}
     </article>
+  )
+}
+
+function ProgressDialog({ title, subtitle, closeLabel, onClose, children }: {
+  title: string
+  subtitle?: string
+  closeLabel: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+
+  return (
+    <dialog ref={ref} className="detail-dialog progress-draft-dialog" aria-labelledby={titleId}
+      onCancel={(event) => { event.preventDefault(); onClose() }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
+      <header className="dialog-heading">
+        <div>
+          {subtitle && <p>{subtitle}</p>}
+          <h2 id={titleId}>{title}</h2>
+        </div>
+        <button type="button" className="icon-btn close-btn" aria-label={closeLabel} onClick={onClose} autoFocus>
+          <X size={21} aria-hidden="true" />
+        </button>
+      </header>
+      {children}
+    </dialog>
   )
 }

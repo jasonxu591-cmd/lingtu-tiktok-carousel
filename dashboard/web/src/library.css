@@ -318,6 +318,63 @@
   box-shadow: 0 1px 4px #22182733;
 }
 
+:where(.library) .card-trash,
+.card-select {
+  position: absolute;
+  top: 9px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 1px solid #aaa3b4;
+  border-radius: 6px;
+  background: rgb(255 255 255 / .86);
+}
+
+.library .card-trash {
+  right: auto;
+  left: 9px;
+  box-shadow: none;
+}
+
+.card-select {
+  right: 9px;
+  color: #fff;
+}
+
+.card-select:hover {
+  border-color: var(--color-accent);
+  background: #fff;
+}
+
+.card-select[aria-pressed="true"] {
+  background: #fff;
+}
+
+.card-select svg {
+  opacity: 0;
+}
+
+.card-select[aria-pressed="true"] svg {
+  width: 18px;
+  height: 18px;
+  padding: 2px;
+  border-radius: 3px;
+  background: var(--color-accent);
+  opacity: 1;
+}
+
+.library .cover-card[aria-pressed="true"]:not(:focus-visible) .cover-image {
+  outline-width: 1px;
+  outline-offset: -1px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card-select {
+    transition: opacity .12s ease, border-color .12s ease, background-color .12s ease;
+  }
+}
+
 .card-check {
   position: absolute;
   top: 8px;
@@ -332,6 +389,11 @@
   color: #fff;
 }
 
+.cover-card:focus-visible {
+  outline: none;
+}
+
+.cover-card:focus-visible .cover-image,
 .cover-card[aria-pressed="true"] .cover-image {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
@@ -343,13 +405,17 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .card-trash {
+  .card-trash,
+  .card-select {
     opacity: 0;
     pointer-events: none;
   }
 
   .library-card:hover .card-trash,
-  .library-card:focus-within .card-trash {
+  .library-card:focus-within .card-trash,
+  .library-card:hover .card-select,
+  .library-card:focus-within .card-select,
+  .card-select[aria-pressed="true"] {
     opacity: 1;
     pointer-events: auto;
   }

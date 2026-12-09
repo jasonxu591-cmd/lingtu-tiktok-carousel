@@ -4,7 +4,7 @@
 
 把一条参考案例和自己的商品照片交给 Codex，告诉它想做几套，就能批量制作适合自家 TikTok 店铺的带货图文。在本地工作台可以管理商品素材、查看生成进度、挑选首图和确认成品。
 
-**当前版本 V1.2** · [下载 V1.2 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.2/lingtu-tiktok-carousel-V1.2.zip?download=gpt-subscription)
+**当前版本 V1.3** · [下载 V1.3 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.3/lingtu-tiktok-carousel-V1.3.zip?download=gpt-subscription)
 
 ![公开版工作台导航包含生成进度、成品库和产品库](docs/images/workbench-preview.png)
 
@@ -28,6 +28,8 @@
 2. 把商品照片放到 `产品素材/商品名/`，再告诉 Codex「参考这条案例，给美国 TikTok 店铺做 3 套英文图文，商品照片在 `产品素材/商品名/`」，并附上案例链接。
 3. 首次使用时，按 Codex 的提示安装灵途 CLI、登录自己的灵途账号，并选择有权限的创作工作区。
 4. 在 Codex 里说「打开工作台」。首图生成后先挑选要用的版本，整套完成后点「确认交付」。每套成品包含按顺序编号的 JPG 和一份 `发布计划.md`，默认保存在 `交付内容/商品名/日期/`。
+
+想先筛选选题时，可以对 Codex 说「先策划 5 套」，在「生成进度 → 策划中」查看每套的主题、封面和逐页安排。勾选想做的系列，点「复制给 Agent」并把指令粘贴回对话，只生成选中的系列。
 
 也可以在项目目录运行 `python3 dashboard/start_web.py`，启动后打开 [本地工作台](http://127.0.0.1:47321/)。商品照片和成品文件保存在本机。
 

@@ -12,15 +12,16 @@ interface Props {
   product: string
   onProduct: (value: string) => void
   onSelect: (id: string) => void
+  onNotify: (message: string, tone?: "success" | "warning") => void
   onBoardChange: (board: Board) => void
 }
-export function Library({ series, products, product, onProduct, onSelect, onBoardChange }: Props) {
+export function Library({ series, products, product, onProduct, onSelect, onNotify, onBoardChange }: Props) {
   const [query, setQuery] = useState("")
   const [date, setDate] = useState("")
   const [limit, setLimit] = useState(pageSize)
-  const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null)
+  const [selectedIds, setSelectedIds] = useState(() => new Set<string>())
   const [trashTarget, setTrashTarget] = useState<Series[]>([])
-  const [trashResult, setTrashResult] = useState("")
+  const [copying, setCopying] = useState(false)
   const loadMoreRef = useRef<HTMLDivElement>(null)
   const dates = useMemo(
     () =>
@@ -51,8 +52,9 @@ export function Library({ series, products, product, onProduct, onSelect, onBoar
   const visible = filtered.slice(0, limit)
   const hasMore = limit < filtered.length
   const selectable = filtered.filter((item) => item.trashable)
-  const selected = selectable.filter((item) => selectedIds?.has(item.id))
-  const allSelected = selectable.length > 0 && selected.length === selectable.length
+  const selected = selectable.filter((item) => selectedIds.has(item.id))
+  const selecting = selected.length > 0
+  const allSelected = selected.length === selectable.length
 
   useEffect(() => {
     const end = loadMoreRef.current
@@ -74,7 +76,7 @@ export function Library({ series, products, product, onProduct, onSelect, onBoar
     clearSelected()
   }
   function clearSelected() {
-    setSelectedIds((ids) => ids && new Set())
+    setSelectedIds(new Set())
   }
   function toggleSelected(id: string) {
     setSelectedIds((ids) => {
@@ -84,15 +86,38 @@ export function Library({ series, products, product, onProduct, onSelect, onBoar
       return next
     })
   }
+  async function copySelected() {
+    setCopying(true)
+    try {
+      const response = await fetch("/api/series/copy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(selected.map((item) => item.id)),
+      })
+      if (!response.ok) {
+        const problem = await response.json().catch(() => null)
+        onNotify(typeof problem?.detail === "string" ? problem.detail : "暂时无法复制成品，请重试", "warning")
+        return
+      }
+      const { count } = await response.json()
+      onNotify(`已复制 ${count} 套成品的路径，可粘贴到对话`)
+    } catch {
+      onNotify("暂时无法复制成品，请重试", "warning")
+    } finally {
+      setCopying(false)
+    }
+  }
   function completeTrash(board: Board, failures: Record<string, string>) {
     onBoardChange(board)
-    const failedIds = Object.keys(failures)
-    const moved = trashTarget.length - failedIds.length
+    const failedIds = new Set(Object.keys(failures))
+    const removedIds = new Set(trashTarget.filter((item) => !failedIds.has(item.id)).map((item) => item.id))
     const reasons = [...new Set(Object.values(failures))].join("、")
-    setTrashResult(failedIds.length
-      ? `已移到废纸篓 ${moved} 套，${failedIds.length} 套未移除（${reasons}）`
-      : `已将 ${moved} 套成品移到废纸篓`)
-    setSelectedIds(failedIds.length ? new Set(failedIds) : null)
+    if (failedIds.size) {
+      onNotify(`已移到废纸篓 ${removedIds.size} 套，${failedIds.size} 套未移除（${reasons}）`, "warning")
+    } else {
+      onNotify(`已将 ${removedIds.size} 套成品移到废纸篓`)
+    }
+    setSelectedIds((ids) => new Set([...ids].filter((id) => !removedIds.has(id))))
     setTrashTarget([])
   }
   return (
@@ -139,38 +164,35 @@ export function Library({ series, products, product, onProduct, onSelect, onBoar
                   clearSelected()
                 }} />
               <button type="button" className="outline-btn filter-reset-button" onClick={reset}>重置</button>
-              {!selectedIds && selectable.length > 0 && (
-                <button type="button" className="outline-btn batch-select-button"
-                  onClick={() => { setTrashResult(""); setSelectedIds(new Set()) }}>
-                  批量选择
-                </button>
-              )}
             </div>
           </div>
         </div>
-        {(changed || selectedIds) && (
+        {(changed || selecting) && (
           <div className="library-actions">
             {changed && (
               <div className="filter-summary">
                 <span role="status">筛选结果 · {filtered.length} 套</span>
               </div>
             )}
-            {selectedIds && (
+            {selecting && (
               <div className="library-selection">
-                <button type="button" className="outline-btn" disabled={!selectable.length}
+                <button type="button" className="outline-btn" disabled={copying}
+                  title="复制所选成品的完整路径，每套一行" onClick={() => void copySelected()}>
+                  {copying ? "正在复制…" : "复制"}
+                </button>
+                <button type="button" className="outline-btn"
                   onClick={() => setSelectedIds(new Set(allSelected ? [] : selectable.map((item) => item.id)))}>
                   {allSelected ? "取消全选" : `全选${changed ? "筛选结果" : ""}（${selectable.length}）`}
                 </button>
                 <span role="status">已选 {selected.length} 套</span>
-                <button type="button" className="outline-btn selection-trash" disabled={!selected.length}
-                  onClick={() => { setTrashResult(""); setTrashTarget(selected) }}>移到废纸篓</button>
-                <button type="button" className="outline-btn" onClick={() => setSelectedIds(null)}>取消</button>
+                <button type="button" className="outline-btn selection-trash" disabled={copying}
+                  onClick={() => setTrashTarget(selected)}>移到废纸篓</button>
+                <button type="button" className="outline-btn" onClick={clearSelected}>取消</button>
               </div>
             )}
           </div>
         )}
       </header>
-      {trashResult && <p className="library-trash-result" role="status">{trashResult}</p>}
       {!visible.length ? (
         <div className="empty">
           <BookImage size={32} />
@@ -181,12 +203,19 @@ export function Library({ series, products, product, onProduct, onSelect, onBoar
         <div className="gallery">
           {visible.map((s) => (
             <div className="library-card" key={s.id}>
-              <CoverCard series={s} selected={selectedIds && s.trashable ? selectedIds.has(s.id) : undefined}
-                onClick={() => selectedIds && s.trashable ? toggleSelected(s.id) : onSelect(s.id)} />
-              {s.trashable && !selectedIds && (
+              <CoverCard series={s} selected={selecting && s.trashable ? selectedIds.has(s.id) : undefined}
+                onClick={() => selecting && s.trashable ? toggleSelected(s.id) : onSelect(s.id)} />
+              {s.trashable && (
                 <button type="button" className="card-trash" title="移到废纸篓"
-                  aria-label={`将「${s.name}」移到废纸篓`} onClick={() => { setTrashResult(""); setTrashTarget([s]) }}>
+                  aria-label={`将「${s.name}」移到废纸篓`} onClick={() => setTrashTarget([s])}>
                   <Trash2 size={16} aria-hidden="true" />
+                </button>
+              )}
+              {s.trashable && (
+                <button type="button" className="card-select" title={selectedIds.has(s.id) ? "取消勾选" : "勾选成品"}
+                  aria-label={`勾选「${s.name}」`} aria-pressed={selectedIds.has(s.id)}
+                  onClick={() => toggleSelected(s.id)}>
+                  <Check size={14} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -285,9 +314,6 @@ function CoverCard({ series, selected, onClick }: { series: Series; selected?: b
           <img loading="lazy" decoding="async" src={imageUrl(series, page, true)} alt="" />
         ) : (
           <ImageOff size={28} />
-        )}
-        {selected !== undefined && (
-          <span className="card-check" aria-hidden="true">{selected && <Check size={14} />}</span>
         )}
         <span className="page-count">
           <Layers2 size={13} />

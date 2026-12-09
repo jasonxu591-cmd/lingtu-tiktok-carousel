@@ -262,6 +262,36 @@ a:focus-visible {
   padding-block: 8px 12px;
   background: var(--color-paper);
 }
+.workbench-notification {
+  position: fixed;
+  inset-inline: var(--page-gutter);
+  top: calc(var(--site-header-height, 66px) + 12px);
+  z-index: 6;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.workbench-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 15px;
+  border: 1px solid #d8d5de;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 4px 16px #25232b1a;
+  max-width: min(100%, 40rem);
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+.workbench-toast svg {
+  flex: none;
+  color: #28734f;
+}
+.workbench-toast.warning svg {
+  color: #9d4721;
+}
 .back-to-top {
   position: fixed;
   right: calc(var(--page-gutter) + env(safe-area-inset-right));
@@ -447,6 +477,28 @@ a:focus-visible {
   gap: 8px;
   color: #c0cabd;
   font-size: 0.94rem;
+}
+.viewer-copy {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid #ffffff30;
+  border-radius: 8px;
+  background: #28242ced;
+  color: #fff;
+  font-size: 0.83rem;
+}
+.viewer-copy:hover,
+.viewer-copy:focus-visible {
+  border-color: #ffffffa6;
+}
+.viewer-copy:focus-visible {
+  outline-color: #fff;
 }
 .viewer-pager {
   position: absolute;
