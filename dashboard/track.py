@@ -73,7 +73,7 @@ def save(path, batch):
         temporary.unlink(missing_ok=True)
 
 
-def start(root, path, args, existing):
+def start(root, path, args, existing, *, series=()):
     if (not args.product.strip() or args.product in (".", "..")
             or "/" in args.product or "\\" in args.product):
         raise ValueError("product 须为产品原目录名")
@@ -91,10 +91,87 @@ def start(root, path, args, existing):
         "outputDir": recorded_path(root, args.output_dir),
     }
     if existing is None:
-        save(path, {**fields, "createdAt": datetime.now(timezone.utc).isoformat(), "series": []})
+        save(path, {**fields, "createdAt": datetime.now(timezone.utc).isoformat(), "series": list(series)})
     elif any(existing.get(key) != value for key, value in fields.items()):
         raise ValueError("该批次 ID 已登记其他参数，可用 show 核对原记录")
     return path.stem
+
+
+PAGE_FIELDS = ("purpose", "visual", "copy", "references")
+
+
+def normalize_draft(draft):
+    if (not isinstance(draft, dict)
+            or not isinstance(draft.get("pages"), list) or not 1 <= len(draft["pages"]) <= 50
+            or any(not isinstance(draft.get(key), str) or not draft[key].strip()
+                   for key in ("theme", "cover"))):
+        raise ValueError("策划草案须填写主题、封面思路及每页安排")
+    pages = []
+    for page in draft["pages"]:
+        if isinstance(page, str) and page.strip():
+            pages.append(page.strip())
+        elif (isinstance(page, dict)
+              and all(isinstance(page.get(key), str) and page[key].strip() for key in PAGE_FIELDS)):
+            normalized = {key: page[key].strip() for key in PAGE_FIELDS}
+            if "patternRole" in page:
+                role = page["patternRole"]
+                if not isinstance(role, str) or not role.strip():
+                    raise ValueError("范式页角色须为非空文字")
+                normalized["patternRole"] = role.strip()
+            pages.append(normalized)
+        else:
+            raise ValueError("每页须填写页面任务、画面、上图文案和参考素材")
+    result = {"theme": draft["theme"].strip(), "cover": draft["cover"].strip(), "pages": pages}
+    if "pattern" in draft:
+        pattern = draft["pattern"]
+        fields = ("id", "name", "type", "reason")
+        if (not isinstance(pattern, dict)
+                or any(not isinstance(pattern.get(key), str) or not pattern[key].strip() for key in fields)
+                or not isinstance(pattern.get("sequence"), list) or not pattern["sequence"]
+                or any(not isinstance(role, str) or not role.strip() for role in pattern["sequence"])):
+            raise ValueError("范式须填写编号、名称、类型、选用依据和原始页序")
+        result["pattern"] = {**{key: pattern[key].strip() for key in fields},
+                             "sequence": [role.strip() for role in pattern["sequence"]]}
+    return result
+
+
+def read_draft(path):
+    return normalize_draft(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def mark_planning(item):
+    if not item.get("planningInput") or item.get("discardedAt") or item.get("draft"):
+        raise ValueError("系列不在待策划或策划中")
+    item["planningStarted"] = True
+
+
+def start_planning(path, args, batch):
+    entries = {item["id"]: item for item in batch["series"]}
+    series_ids = list(dict.fromkeys(identifier(value) for value in args.id))
+    for series_id in series_ids:
+        if series_id not in entries:
+            raise ValueError(f"本批未找到系列 {series_id}")
+        mark_planning(entries[series_id])
+    save(path, batch)
+    return "\n".join(series_ids)
+
+
+def save_draft(path, args, batch):
+    series_id = identifier(args.id)
+    for item in batch["series"]:
+        if item["id"] != series_id or item.get("discardedAt"):
+            continue
+        if not item.get("planningInput"):
+            break
+        draft = read_draft(args.draft)
+        if item.get("draft") == draft:
+            return series_id
+        if item.get("draft"):
+            raise ValueError("该系列已保存策划草案，请先核对原记录")
+        item["draft"] = draft
+        save(path, batch)
+        return series_id
+    raise ValueError("本批未找到该待策划系列")
 
 
 def register_series(root, path, args, batch):
@@ -112,16 +189,7 @@ def register_series(root, path, args, batch):
     if summary is not None:
         details["summary"] = summary
     if args.draft:
-        draft = json.loads(Path(args.draft).read_text(encoding="utf-8"))
-        if (not isinstance(draft, dict)
-                or not isinstance(draft.get("pages"), list) or not draft["pages"]
-                or any(not isinstance(value, str) or not value.strip()
-                       for value in [draft.get("theme"), draft.get("cover"), *draft["pages"]])):
-            raise ValueError("策划草案须填写主题、封面思路及每页安排")
-        details["draft"] = {
-            "theme": draft["theme"].strip(), "cover": draft["cover"].strip(),
-            "pages": [page.strip() for page in draft["pages"]],
-        }
+        details["draft"] = read_draft(args.draft)
     if args.cover_job:
         details["coverJob"] = recorded_path(root, args.cover_job)
     for existing in batch["series"]:
@@ -172,6 +240,13 @@ def main():
     series.add_argument("--summary", help="一句话说明这套图文的主题或商品看点")
     series.add_argument("--draft", help="策划草案 JSON 文件，包含 theme、cover、pages")
     series.add_argument("--cover-job", help="首图生成任务目录，供生成进度跟踪")
+    planning = commands.add_parser("planning", help="Agent 接手选定系列，标记为策划中")
+    planning.add_argument("--batch", required=True)
+    planning.add_argument("--id", nargs="+", required=True, help="同一批次内需要接手的系列 ID")
+    draft = commands.add_parser("draft", help="把策划草案写入封面策划已登记的系列")
+    draft.add_argument("--batch", required=True, help="已登记的批次 ID")
+    draft.add_argument("--id", required=True, help="已登记的系列 ID")
+    draft.add_argument("--draft", required=True, help="含 theme、cover、pages 的 JSON 文件")
     attention = commands.add_parser("attention", help="为已登记系列设置或清除待确认事项")
     attention.add_argument("--batch", required=True)
     attention.add_argument("--id", required=True, help="已登记的系列 ID")
@@ -203,6 +278,10 @@ def main():
                 raise ValueError("找不到该批次 ID")
             elif args.command == "series":
                 result = register_series(PROJECT_ROOT, path, args, batch)
+            elif args.command == "planning":
+                result = start_planning(path, args, batch)
+            elif args.command == "draft":
+                result = save_draft(path, args, batch)
             elif args.command == "attention":
                 result = update_attention(path, args, batch)
             else:

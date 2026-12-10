@@ -1,0 +1,29 @@
+.card-selection-button {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 6px;
+  inset-inline-start: 6px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid #e0dde6;
+  border-radius: 5px;
+  background: #fff;
+  color: #6e6877;
+}
+
+.card-selection-button:hover:enabled:not([aria-pressed="true"]) {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.card-selection-button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+}
+
+.card-selection-button[aria-pressed="true"]:focus-visible {
+  outline-color: #fff;
+}

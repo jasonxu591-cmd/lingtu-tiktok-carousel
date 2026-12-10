@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from types import SimpleNamespace
 import uuid
 
@@ -23,6 +24,7 @@ LIFECYCLE = ("draft", "testing", "enabled", "disabled")
 SUITE_CHECKS = ("cover_promise", "product_consistent", "visual_consistent",
                 "narrative_coherent", "facts_supported")
 SEQUENCE_SOURCES = {"observed_page", "observed_post", "suggested"}
+EXPORT_IMAGE_POLICY = "clean-jpeg-v1"
 
 
 def now():
@@ -50,11 +52,16 @@ def put_new(path, data):
     write(path, data)
 
 
-def image(source, assets, expected=None):
+def image(source, assets, expected=None, *, detect_format=False):
     source = Path(source).expanduser()
     fingerprint = engine.sha(source)
     require(expected in (None, fingerprint), "图片与已记录的指纹不同")
     suffix = source.suffix.lower()
+    if detect_format:
+        from PIL import Image
+
+        with Image.open(source) as opened:
+            suffix = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(opened.format)
     require(suffix in {".jpg", ".jpeg", ".png", ".webp"}, "图片需为 JPG、PNG 或 WebP")
     assets.mkdir(parents=True, exist_ok=True)
     target = assets / (fingerprint + suffix)
@@ -82,7 +89,7 @@ def source_photo(spec, product):
         eligible = matching if claim else evidence + product["images"]
         asset = next((asset for asset in eligible if asset["path"] == path), None)
         require(asset, "实拍页须使用已锁定的商品原图或相符的证明素材")
-    elif claim or (spec.get("role") == "证明" and matching):
+    elif claim:
         require(len(matching) == 1, "请为证明页指定能够支持该卖点的唯一实拍")
         asset = matching[0]
     else:
@@ -187,12 +194,19 @@ class Production:
             require(all(ideas) and len(set(ideas)) == len(ideas), "同一范式下须记录有差异的首图创意")
             for variant in variants:
                 required_text(variant, ("idea", "purpose", "prompt"))
+                selected_cover = None
+                if "selectedCover" in variant:
+                    required_text(variant, ("selectedCover",))
+                    require(Path(variant["selectedCover"]).is_absolute(), "已选封面须使用本地无字原切片的绝对路径")
+                    selected_cover = image(variant["selectedCover"], path.parent / "assets")
                 require(isinstance(variant.get("text"), str), "首图须明确文案，无字用空字符串")
-                if "spec" in pattern:
+                if selected_cover or "spec" in pattern:
                     require(type(variant.get("productVisible")) is bool, "请明确首图是否出商品")
                 candidate = f"c{len(slots)+1:03d}"
                 slots[candidate] = {"id": candidate, "pattern": pattern, "spec": variant,
                                     "selection": "unselected", "feedback": []}
+                if selected_cover:
+                    slots[candidate]["selectedCover"] = selected_cover
         record = {"schema": 2, "id": data["batch"], "product": product, "test": data.get("test", False),
                   "study": key(data["study"]) if data.get("study") else None,
                   "targetLanguage": data.get("targetLanguage", "en"), "candidates": slots}
@@ -228,7 +242,9 @@ class Production:
         pages = data["outline"]
         require(type(data["total"]) is int and 1 <= data["total"] <= 50 and len(pages) == data["total"], "大纲页数须与总页数一致，包含首图")
         roles = candidate["pattern"].get("spec", {}).get("pages")
-        if roles is not None:
+        if candidate.get("selectedCover"):
+            pages = [{**page, "role": page.get("role") or page["purpose"]} for page in pages]
+        elif roles is not None:
             require(len(roles) == len(pages), "简版范式页序须与本次大纲一致")
             for number, (page, role) in enumerate(zip(pages, roles), 1):
                 require(page.get("role", role) == role, f"第 {number} 页与范式角色不一致")
@@ -277,14 +293,22 @@ class Production:
     def stage(self, data):
         path, record, slot, spec, pattern, number = self.slot(data)
         if slot.get("pending"):
-            return {"job": slot["pending"]["job"], "reused": True,
-                    "mode": "source-photo" if slot["pending"].get("sourcePhoto") else "generate"}
+            pending = slot["pending"]
+            plan = read(Path(pending["job"]) / "plan.json")
+            return {"job": pending["job"], "reused": True, "references": plan["pages"][0].get("references", []),
+                    "mode": "source-photo" if pending.get("sourcePhoto") else "generate"}
         if number is None:
             require(not slot.get("result"), "候选已完成，追加候选请另建批次")
         else:
             require(not slot.get("active") or slot.get("rework"), "已完成页面须先明确指定返工")
         product = record["product"]
         photo = source_photo(spec, product) if number is not None else None
+        selected_cover = slot.get("selectedCover")
+        if selected_cover and not spec.get("prompt") and isinstance(data.get("variant"), dict):
+            update = {k: data["variant"][k] for k in ("prompt", "productVisible", "productImages") if k in data["variant"]}
+            spec = {**spec, **update}
+        if selected_cover:
+            require(type(spec.get("productVisible")) is bool, "请明确已选首图是否出商品")
         visible = spec.get("productVisible", True)
         require(type(visible) is bool, "商品出镜须为布尔值")
         page = {"number": 1, "displayNumber": number or 1, "purpose": spec["purpose"],
@@ -293,23 +317,36 @@ class Production:
         if photo is not None:
             page["sourcePhoto"] = photo["path"]
         else:
+            required_text(spec, ("prompt",))
             if visible:
                 originals = {str(checked(a)) for a in product["images"]}
-                selected = spec.get("productImages") or [product["images"][0]["path"]]
+                selected = spec.get("productImages", [product["images"][0]["path"]])
                 require(isinstance(selected, list) and all(p in originals for p in selected), "商品参考须来自锁定的商品原图")
+                require(not selected_cover or selected, "商品出镜的已选首图须提供实拍参考")
                 refs = [{"role": "product", "path": p} for p in dict.fromkeys(selected)]
             else:
                 require(not spec.get("productImages"), "无商品页不能附商品参考图")
-            if number is None and spec.get("usePatternCover"):
+            if selected_cover:
+                refs.append({"role": "selected-cover", "path": str(checked(selected_cover))})
+            elif number is None and spec.get("usePatternCover"):
                 refs.append({"role": "layout", "path": str(checked(pattern["cover"]))})
             if number is not None:
-                refs.append({"role": "continuity", "path": str(checked(record["cover"]["image"]))})
+                use_cover_reference = spec.get("useCoverReference", True)
+                require(type(use_cover_reference) is bool, "首图参考须为布尔值")
+                if use_cover_reference:
+                    cover = record["cover"]
+                    continuity = cover.get("baseImage") or cover.get("sourcePhoto") or cover["image"]
+                    refs.append({"role": "continuity", "path": str(checked(continuity))})
                 for previous in spec.get("previous", []):
                     require(type(previous) is int and 2 <= previous < number, "前序参考只能使用已完成的前序页")
                     earlier = record["pages"][str(previous)]
                     require(not earlier.get("reviewNeeded") and not earlier.get("rework"), "前序页有待复核或返工")
                     refs.append({"role": "continuity", "path": str(checked(active(earlier)["image"]))})
-            if "spec" in pattern:
+            if selected_cover:
+                prompt = ["以已选封面的构图、场景、主体关系和视觉风格为参考，重新生成清晰完整的无字封面，重建细节、纹理和光影。"]
+                if visible:
+                    prompt.append("重新绘制画面内的商品，款式、颜色、结构和佩戴方式以本次商品实拍和核实信息为准。")
+            elif "spec" in pattern:
                 role = spec.get("role") or pattern["spec"]["pages"][0]
                 prompt = [f"范式方向：{pattern['spec']['direction']}", f"本页角色：{role}"]
             else:
@@ -322,7 +359,7 @@ class Production:
                 prompt.append("本候选创意：" + spec["idea"])
             else:
                 prompt.append("全套大纲：" + "；".join(f"第{p['number']}页 {p['purpose']}" for p in record["outline"]))
-                prompt.append(f"本页是成品第 {number} 页。延续确认首图的摄影与视觉特征。")
+                prompt.append(f"本页是成品第 {number} 页。按本页提示重新生成完整画面。")
                 if spec.get("role") == "证明":
                     prompt.append("据已有资料说明已核实的信息，不能生成或冒充实拍、对比结果或效果证明。")
             page.update(prompt="\n".join([*prompt, spec["prompt"]]), references=refs)
@@ -342,6 +379,8 @@ class Production:
         if photo is not None:
             engine.execute(SimpleNamespace(command="attempt", job=job, page=1, reason=None, revision_file=None))
             slot["pending"]["sourcePhoto"] = photo
+        if selected_cover:
+            slot["spec"] = spec
         write(path, record)
         return {"job": str(job), "references": refs, "mode": "source-photo" if photo else "generate"}
 
@@ -355,7 +394,14 @@ class Production:
         job = engine.execute(SimpleNamespace(command="show", job=pending["job"]))
         attempt = engine.current(job["pages"][0])
         review = attempt.get("review", {})
-        require(review.get("decision") == "pass", "图片须先通过逐页 AI 质检")
+        approval = data.get("humanApproval")
+        if approval is not None:
+            required_text(approval, ("reason",))
+            require(number is not None and review.get("decision") == "rework" and
+                    approval.get("imageSha256") == review.get("imageSha256"),
+                    "人工采纳须对应已质检的当前续写页")
+        else:
+            require(review.get("decision") == "pass", "图片须先通过逐页 AI 质检")
         file = attempt["file"]
         saved = engine.verified_composition(file)
         require(review.get("imageSha256") == file["savedSha256"], "质检与成图指纹不匹配")
@@ -371,14 +417,26 @@ class Production:
                   "product": record["product"]["id"], "pattern": pattern["id"], "patternVersion": pattern["version"],
                   "job": pending["job"], "attemptId": attempt["id"], "chargedCredits": task.get("chargedCredits"),
                   "elapsedToCollectionSeconds": elapsed, "at": now()}
+        if approval is not None:
+            result["humanApproval"] = {"reason": approval["reason"], "imageSha256": file["savedSha256"], "at": now()}
         if request is not None:
             result.update(prompt=request["prompt"], parameters={k: request[k] for k in ("model", "size", "quality", "resolution", "n")})
         else:
             result.update(sourcePhoto=photo, chargedCredits="0")
         slot.pop("pending")
         if number is None:
+            next_step = "human-selection"
+            if selected_cover := slot.get("selectedCover"):
+                result["selectedCover"] = selected_cover
+                if request is not None:
+                    result["baseImage"] = image(file["path"], path.parent / "assets", file["sha256"], detect_format=True)
+                next_step = "start"
+                slot["selection"] = "confirmed"
+                reason = "按用户已选封面重生成并通过质检" if request is not None else "沿用用户已选封面"
+                slot["feedback"].append({"at": now(), "decision": "confirmed", "reason": reason})
             slot["result"] = result
         else:
+            next_step = "suite-review"
             slot["versions"].append(result)
             slot["active"] = len(slot["versions"])
             slot.pop("rework", None)
@@ -389,7 +447,7 @@ class Production:
                 if int(n) > number and downstream.get("active"):
                     downstream["reviewNeeded"] = True
         write(path, record)
-        return {"image": result["image"], "page": number or 1, "next": "suite-review" if number else "human-selection"}
+        return {"image": result["image"], "page": number or 1, "next": next_step}
 
     def revise(self, data, action):
         path = self.path("works", data["id"])
@@ -439,7 +497,7 @@ class Production:
     def prepare(self, data):
         _, _, slot, _, _, _ = self.slot(data)
         require(slot.get("pending"), "请先执行 stage")
-        require(not slot["pending"].get("sourcePhoto"), "实拍页直接执行 compose，无需 prepare")
+        require(not slot["pending"].get("sourcePhoto"), "本地底图页直接执行 compose，无需 prepare")
         directory = Path(slot["pending"]["job"])
         args = dict(job=directory, page=1)
         job = engine.execute(SimpleNamespace(command="show", **args))
@@ -565,13 +623,20 @@ class Production:
             work = read(path)
             decision = item.get("decision", "pass")
             require(decision in {"pass", "rework"}, "人工验收决定无效")
+            override = item.get("overrideQualityReview", False)
+            require(type(override) is bool, "人工采纳标记无效")
+            if override:
+                required_text(item, ("reason",))
+                require(decision == "pass", "人工采纳只用于通过当前版本")
             prior = next((r for r in reversed(work["reviews"]) if r["stage"] == "human"), {})
             comparable = {"revision": item["revision"], "images": item["images"], "decision": decision,
                           "reason": item.get("reason"), "pages": item.get("pages")}
-            if prior and work["revision"] == item["revision"] and all(prior[k] == v for k, v in comparable.items()):
+            if (prior and prior.get("overrideQualityReview", False) == override and
+                    work["revision"] == item["revision"] and all(prior[k] == v for k, v in comparable.items())):
                 require(images(work, require_complete=False) == item["images"], "本地成图已变更")
                 continue
-            require(work["policy"] == "manual" and status(work) == "awaiting-human", "当前作品不处于待人工验收")
+            eligible = {"awaiting-human", "awaiting-ai", "ai-rework"} if override else {"awaiting-human"}
+            require(work["policy"] == "manual" and status(work) in eligible, "当前作品不处于待人工验收")
             matched_review(work, item)
             if decision == "rework":
                 required_text(item, ("reason",))
@@ -586,7 +651,8 @@ class Production:
                                 downstream["reviewNeeded"] = True
             work["reviews"].append({"stage": "human", "at": now(), "revision": work["revision"],
                                     "images": item["images"], "decision": decision,
-                                    "reason": item.get("reason"), "pages": item.get("pages")})
+                                    "reason": item.get("reason"), "pages": item.get("pages"),
+                                    **({"overrideQualityReview": True} if override else {})})
             changes.append((path, work))
         for path, work in changes:
             write(path, work)
@@ -613,11 +679,12 @@ class Production:
         output.mkdir(parents=True, exist_ok=True)
         with engine.workflow_lock(output):
             kind = "preview" if preview else "delivery"
-            prior = next((e for e in work["exports"] if e["revision"] == work["revision"] and e["kind"] == kind), None)
+            prior = next((e for e in work["exports"] if e["revision"] == work["revision"] and e["kind"] == kind
+                          and e.get("imagePolicy") == EXPORT_IMAGE_POLICY), None)
             if prior and prior.get("completedAt"):
                 target = Path(prior["directory"])
-                require(all(engine.sha(target / f"{i:02d}.jpg") == fingerprint
-                            for i, fingerprint in enumerate(snapshot, 1)) and
+                require(prior["images"] == snapshot and
+                        [engine.sha(target / f"{i:02d}.jpg") for i in range(1, len(snapshot) + 1)] == prior["exportedImages"] and
                         (preview or (target / "发布计划.md").read_text(encoding="utf-8") == prior["publication"]),
                         "已导出的文件发生变化，请核对原件")
                 require(prior.get("publication") == publication, "同版作品已有发布计划")
@@ -632,28 +699,34 @@ class Production:
                 else:
                     raise ValueError("没有可用的系列目录")
                 prior = {"kind": kind, "directory": str(target), "revision": work["revision"],
-                         "publication": publication, "images": snapshot}
+                         "publication": publication, "images": snapshot, "imagePolicy": EXPORT_IMAGE_POLICY}
                 work["exports"].append(prior)
                 write(path, work)
             else:
                 target = Path(prior["directory"])
                 require(prior["publication"] == publication and prior["images"] == snapshot, "恢复导出须沿用原版本和发布计划")
-            # Stage alongside the destination so successful publication is a single rename.
-            stage = output / f".v2-{work['id']}-{kind}-{work['revision']}-{uuid.uuid4().hex}"
-            stage.mkdir()
-            sources = [work["cover"]["image"], *(active(s)["image"] for s in work["pages"].values())]
-            for i, source in enumerate(sources, 1):
-                destination = stage / f"{i:02d}.jpg"
-                shutil.copyfile(checked(source), destination)
-                require(engine.sha(destination) == snapshot[i - 1], "导出图片校验失败")
-            if publication is not None:
-                (stage / "发布计划.md").write_text(publication, encoding="utf-8")
+            names = [f"{i:02d}.jpg" for i in range(1, len(snapshot) + 1)]
             if target.exists():
-                require(sorted(p.name for p in target.iterdir()) == sorted(p.name for p in stage.iterdir()) and
-                        all(p.read_bytes() == (target / p.name).read_bytes() for p in stage.iterdir()),
+                expected_files = names if preview else [*names, "发布计划.md"]
+                require(sorted(p.name for p in target.iterdir()) == sorted(expected_files) and
+                        [engine.sha(target / filename) for filename in names] == prior.get("exportedImages") and
+                        (preview or (target / "发布计划.md").read_text(encoding="utf-8") == publication),
                         "目标目录已有不同成品")
             else:
-                stage.rename(target)
+                # Record the new checksums before publishing so an interrupted rename can be recovered.
+                with tempfile.TemporaryDirectory(prefix=".v2-", dir=output) as temporary:
+                    stage = Path(temporary) / "export"
+                    stage.mkdir()
+                    sources = [work["cover"]["image"], *(active(s)["image"] for s in work["pages"].values())]
+                    for source, filename in zip(sources, names):
+                        original = checked(source)
+                        engine.jpeg(original, stage / filename, clean_metadata=True)
+                        checked(source)
+                    if publication is not None:
+                        (stage / "发布计划.md").write_text(publication, encoding="utf-8")
+                    prior["exportedImages"] = [engine.sha(stage / filename) for filename in names]
+                    write(path, work)
+                    stage.rename(target)
             prior["completedAt"] = now()
             write(path, work)
         return {"directory": str(target), "revision": work["revision"]}
@@ -742,6 +815,8 @@ def status(work):
         return "cover-rejected"
     if any(not p.get("active") or p.get("pending") or p.get("rework") or p.get("reviewNeeded") for p in work["pages"].values()):
         return "in-production"
+    if human.get("decision") == "pass" and human.get("overrideQualityReview") is True:
+        return "ready"
     ai = next((r for r in reversed(reviews) if r["stage"] == "ai"), {})
     if not ai:
         return "awaiting-ai"

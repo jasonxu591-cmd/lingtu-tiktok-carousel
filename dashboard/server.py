@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -16,7 +17,7 @@ import tempfile
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from threading import Lock
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Literal, Optional, Union
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
@@ -26,9 +27,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from cli_status import read_cli_status
+from cli_status import read_cli_authorizations, read_cli_status
+import cover_planning
+import recommended_cover_push
+from track import normalize_draft
+from image_models import ImageModelCatalog, model_settings, save_model, selected_model
 from indexer import Index, ReviewConflict
 from product_library import IMAGE_MEDIA_TYPES, find_image, read_products, trash_asset
 
@@ -52,15 +58,60 @@ class PublicationEdit(BaseModel):
     text: str = Field(max_length=100000)
 
 
+class DeliveryLabelEdit(BaseModel):
+    label: str = Field(max_length=24, pattern=r"^[^\x00-\x1f\x7f]*$")
+
+
 class ProgressRemoval(BaseModel):
     status: Literal["planning", "generating", "compose", "review", "rework", "delivered"]
     updatedAt: str = Field(max_length=40)
+
+
+class PlanningStart(BaseModel):
+    seriesIds: list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]] = Field(min_length=1, max_length=200)
+
+
+class PlanningEdit(BaseModel):
+    version: str = Field(pattern=r"^[0-9a-f]{32}$")
+    draft: dict
 
 
 class ProductTrash(BaseModel):
     product: str = Field(min_length=1, max_length=255)
     asset: str = Field(min_length=1, max_length=255)
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ImageModelEdit(BaseModel):
+    model: str = Field(min_length=1, max_length=100)
+
+
+class CoverPlanningRequest(BaseModel):
+    product: str = Field(min_length=1, max_length=255)
+    idea: str = Field(default="", max_length=4000)
+
+
+class CoverPlanningCells(BaseModel):
+    cells: list[Annotated[int, Field(ge=1, le=16, strict=True)]] = Field(min_length=1, max_length=16)
+
+
+class CoverPlanningEntry(CoverPlanningRequest, CoverPlanningCells):
+    pass
+
+
+
+class CoverPushCode(BaseModel):
+    token: str = Field(pattern=recommended_cover_push.TOKEN_PATTERN)
+
+
+class CoverPushReference(CoverPushCode):
+    imageId: str = Field(min_length=1, max_length=191)
+
+
+class CoverPushSend(CoverPushCode):
+    organizationName: str = Field(min_length=1, max_length=100)
+    productName: str = Field(min_length=1, max_length=200)
+    codes: list[Annotated[str, Field(pattern=r"^FM-[0-9]{6,18}$")]] = Field(min_length=1, max_length=recommended_cover_push.MAX_COVERS)
 
 
 def render_thumbnail(source: Path, cache: Path) -> Path:
@@ -132,6 +183,7 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     index = Index(root)
     cache = root / ".dashboard" / "thumbs"
     product_writer = Lock()
+    image_model_catalog = ImageModelCatalog()
     log = logging.getLogger("uvicorn.error")
 
     async def refresh():
@@ -145,6 +197,10 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await asyncio.to_thread(index.sync)
+        try:
+            await asyncio.to_thread(cover_planning.backfill_catalog, root)
+        except (OSError, sqlite3.Error):
+            log.exception("暂时无法补录既有封面编号")
         worker = asyncio.create_task(refresh())
         if open_url:
             # Uvicorn starts accepting connections immediately after startup.
@@ -187,6 +243,153 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
         except OSError:
             raise HTTPException(503, "暂时无法读取本地产品素材") from None
 
+    @app.get("/api/cover-planning")
+    def cover_planning_groups():
+        try:
+            return JSONResponse({"groups": cover_planning.pending_groups(root)}, headers={"Cache-Control": "no-store"})
+        except (OSError, sqlite3.Error):
+            raise HTTPException(503, "暂时无法读取封面策划") from None
+
+    def check_cover_push_origin(request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请从本机工作台操作")
+
+    @app.post("/api/cover-planning/push/verify")
+    def verify_cover_push(entry: CoverPushCode, request: Request):
+        check_cover_push_origin(request)
+        target = recommended_cover_push.creative_request("verify", entry.token)
+        return JSONResponse(target, headers={"Cache-Control": "private, no-store"})
+
+    @app.post("/api/cover-planning/push/reference")
+    def cover_push_reference(entry: CoverPushReference, request: Request):
+        check_cover_push_origin(request)
+        return recommended_cover_push.creative_request("reference", entry.token, imageId=entry.imageId)
+
+    @app.post("/api/cover-planning/push/send")
+    def push_covers(entry: CoverPushSend, request: Request):
+        check_cover_push_origin(request)
+        return recommended_cover_push.send_covers(root, entry.token, entry.organizationName,
+                                                  entry.productName, entry.codes)
+
+    @app.get("/api/cover-planning/{grid_id}")
+    def cover_grid(grid_id: str, candidates: bool = False):
+        try:
+            codes = cover_planning.available_codes(root, grid_id, cover_planning.cover_codes(root, grid_id))
+            if candidates:
+                codes = cover_planning.candidate_codes(root, grid_id, codes)
+        except FileNotFoundError as error:
+            raise HTTPException(404, str(error)) from None
+        except (OSError, sqlite3.Error, cover_planning.GridConflict):
+            raise HTTPException(503, "暂时无法读取封面编号") from None
+        return JSONResponse({"cells": sorted(codes), "codes": codes}, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/cover-planning/by-code/{code}")
+    def find_cover(code: str):
+        try:
+            return cover_planning.cover_by_code(root, code)
+        except FileNotFoundError as error:
+            raise HTTPException(404, str(error)) from None
+        except (OSError, sqlite3.Error):
+            raise HTTPException(503, "暂时无法查询封面编号") from None
+
+    @app.post("/api/cover-planning/{grid_id}/request")
+    def save_cover_request(grid_id: str, entry: CoverPlanningRequest, request: Request):
+        origin = str(request.base_url).rstrip("/")
+        if request.headers.get("origin") != origin:
+            raise HTTPException(403, "请通过本机工作台创建封面任务")
+        try:
+            return {"taskFile": cover_planning.save_request(root, grid_id, entry.product, entry.idea.strip(), origin)}
+        except FileNotFoundError as error:
+            raise HTTPException(404, str(error)) from None
+        except cover_planning.GridConflict as error:
+            raise HTTPException(409, str(error)) from None
+        except json.JSONDecodeError:
+            raise HTTPException(503, "暂时无法读取封面任务文件") from None
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        except OSError:
+            raise HTTPException(503, "暂时无法保存封面任务") from None
+
+    @app.put("/api/cover-planning/{grid_id}")
+    async def upload_cover_grid(grid_id: str, request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请通过本机工作台上传封面合集")
+        encoded_captions = request.headers.get("X-Cover-Captions")
+        captions = None
+        if encoded_captions is not None:
+            try:
+                if len(encoded_captions) > 6144:
+                    raise ValueError
+                captions = json.loads(base64.b64decode(encoded_captions, validate=True).decode("utf-8"))
+                if captions is None:
+                    raise ValueError
+            except ValueError:
+                raise HTTPException(422, "无法读取封面文案，请使用工作台任务脚本上传") from None
+        content = bytearray()
+        async for chunk in request.stream():
+            if len(content) + len(chunk) > cover_planning.MAX_UPLOAD_BYTES:
+                raise HTTPException(413, "请上传 25 MB 以内的封面合集")
+            content.extend(chunk)
+        try:
+            codes = await run_in_threadpool(cover_planning.save_grid, root, grid_id, content, captions)
+            codes = cover_planning.available_codes(root, grid_id, codes)
+        except FileNotFoundError as error:
+            raise HTTPException(404, str(error)) from None
+        except cover_planning.GridConflict as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        except (OSError, sqlite3.Error):
+            raise HTTPException(503, "暂时无法保存封面，请重试") from None
+        return {"cells": sorted(codes), "codes": codes}
+
+    @app.post("/api/cover-planning/{grid_id}/trash")
+    def trash_cover_cells(grid_id: str, entry: CoverPlanningCells, request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请从本机工作台移除候选封面")
+        try:
+            removed = cover_planning.trash_cells(root, grid_id, entry.cells, trash_paths)
+        except FileNotFoundError as error:
+            raise HTTPException(404, str(error)) from None
+        except cover_planning.GridConflict as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        except (OSError, sqlite3.Error):
+            log.exception("候选封面移到废纸篓失败")
+            raise HTTPException(503, "暂时无法将候选封面移到废纸篓，请重试") from None
+        return {"removed": removed}
+
+    @app.get("/api/cover-planning/{grid_id}/cells/{cell}")
+    def cover_grid_cell(grid_id: str, cell: int, thumb: bool = False, preview: bool = False):
+        try:
+            image = (cover_planning.cell_preview if preview else cover_planning.cell_image)(root, grid_id, cell)
+            if thumb:
+                return FileResponse(render_thumbnail(image, cache), media_type="image/webp",
+                                    headers={"Cache-Control": "no-cache"})
+        except FileNotFoundError as error:
+            raise HTTPException(404, str(error)) from None
+        except (OSError, Image.DecompressionBombError):
+            raise HTTPException(422, "封面暂时无法预览") from None
+        return FileResponse(image, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+    @app.post("/api/cover-planning/{grid_id}/enter")
+    def enter_cover_planning(grid_id: str, entry: CoverPlanningEntry, request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请在本机工作台登记策划")
+        try:
+            batch_id, added = cover_planning.register_batch(root, grid_id, entry.product, entry.idea.strip(), entry.cells)
+            index.sync()
+            return {"batchId": batch_id, "added": added, "board": index.snapshot()}
+        except FileNotFoundError as error:
+            raise HTTPException(404, str(error)) from None
+        except cover_planning.GridConflict as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        except (OSError, sqlite3.Error):
+            raise HTTPException(503, "暂时无法更新生成进度，请重试") from None
+
     @app.get("/api/product-library/image")
     def product_image(product: str, asset: str, source: Optional[int] = None, thumb: bool = False):
         try:
@@ -222,6 +425,33 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     def cli_status():
         return JSONResponse(read_cli_status(), headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/image-model")
+    def image_model():
+        try:
+            model = selected_model(root)
+        except (OSError, ValueError):
+            raise HTTPException(503, "无法读取生图模型设置") from None
+        return JSONResponse(model_settings(model, image_model_catalog.available_models()), headers={"Cache-Control": "no-store"})
+
+    @app.put("/api/image-model")
+    def edit_image_model(selection: ImageModelEdit, request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请从本机工作台切换生图模型")
+        options = image_model_catalog.available_models()
+        if not options:
+            raise HTTPException(503, "暂时无法读取可用生图模型，请检查 CLI 授权后重试")
+        if selection.model not in options:
+            raise HTTPException(422, "该模型当前无法用于默认生图规格")
+        try:
+            save_model(root, selection.model)
+        except OSError:
+            raise HTTPException(503, "无法保存生图模型，请重试") from None
+        return model_settings(selection.model, options)
+
+    @app.get("/api/cli-authorizations")
+    def cli_authorizations():
+        return JSONResponse(read_cli_authorizations(), headers={"Cache-Control": "no-store"})
+
     @app.post("/api/series/{series_id}/review")
     def review_series(series_id: str, review: SeriesReview, request: Request):
         if request.headers.get("origin") != str(request.base_url).rstrip("/"):
@@ -238,6 +468,18 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
         except (OSError, ValueError, TypeError, sqlite3.Error):
             log.exception("图文确认失败")
             raise HTTPException(409, "暂时无法完成操作，请刷新后核对图片和发布计划") from None
+
+    @app.put("/api/series/{series_id}/label")
+    def edit_delivery_label(series_id: str, edit: DeliveryLabelEdit, request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请从本机成品库编辑标签")
+        try:
+            return index.save_delivery_label(series_id, edit.label.strip())
+        except LookupError as error:
+            raise HTTPException(404, str(error)) from None
+        except sqlite3.Error:
+            log.exception("成品标签保存失败")
+            raise HTTPException(503, "暂时无法保存标签，请重试") from None
 
     @app.post("/api/series/{series_id}/trash")
     def trash_series(series_id: str, request: Request, updated_at: str = Query(..., max_length=40)):
@@ -287,6 +529,38 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
         except (OSError, ValueError, sqlite3.Error):
             log.exception("生成进度移除中断")
             raise HTTPException(503, "移除中断，请刷新后查看结果") from None
+
+    def update_planning(request, series_ids, draft=None, version=None):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请在本机工作台操作策划")
+        try:
+            edit = normalize_draft(draft) if draft is not None else None
+            return index.update_planning(series_ids, edit, version)
+        except ReviewConflict as error:
+            raise HTTPException(409, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        except (OSError, sqlite3.Error):
+            raise HTTPException(503, "暂时无法保存策划，请刷新后重试") from None
+
+    @app.post("/api/progress/planning/start")
+    def start_planning(entry: PlanningStart, request: Request):
+        return update_planning(request, dict.fromkeys(entry.seriesIds))
+
+    @app.put("/api/progress/planning/{series_id}")
+    def edit_planning(series_id: str, entry: PlanningEdit, request: Request):
+        return update_planning(request, [series_id], entry.draft, entry.version)
+
+    @app.post("/api/progress/trash")
+    def trash_progress(entries: dict[str, ProgressRemoval], request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请从本机生成进度删除图文")
+        try:
+            return index.remove_progress({key: (item.status, item.updatedAt) for key, item in entries.items()},
+                                         move_to_trash=move_to_trash)
+        except (OSError, ValueError, sqlite3.Error):
+            log.exception("生成任务移到废纸篓失败")
+            raise HTTPException(503, "删除中断，请刷新后查看结果") from None
 
     @app.get("/api/series/{series_id}/pages/{number}/image")
     def image(series_id: str, number: int, thumb: bool = False):

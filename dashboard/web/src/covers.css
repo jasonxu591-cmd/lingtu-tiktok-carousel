@@ -1,0 +1,32 @@
+.detail-dialog.inspiration-dialog {
+  overflow: auto;
+}
+
+.inspiration-dialog .dialog-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #fff;
+}
+
+.inspiration-content {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cover-prompt textarea {
+  width: 100%;
+  min-height: 9rem;
+  resize: vertical;
+  border: 1px solid #ded9e4;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #f9f7fb;
+  color: #2b2731;
+  font-size: 0.9rem;
+  font-weight: 400;
+  line-height: 1.55;
+}

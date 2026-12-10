@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from PIL import Image
+
 from dashboard import track
 from dashboard.delivery import engines
 from dashboard.indexer import Index, ReviewConflict
@@ -56,20 +58,73 @@ class IndexTest(unittest.TestCase):
                 draft=draft, cover_job=f".work/jobs/covers/{series_id}/c001",
             ), batch)
         self.assertEqual(len(self.board()["series"]), 5)
-        self.assertTrue(all(item["stage"] == "planning" for item in self.board()["series"]))
+        self.assertTrue(all(item["stage"] == "planned" for item in self.board()["series"]))
         cover_job = self.root / ".work/jobs/covers/s03/c001/job.json"
         journal = {"pages": [{"number": 1, "attempts": [{"task": {"state": "quoted"}}]}]}
         self.write(cover_job, journal)
-        self.assertTrue(all(item["stage"] == "planning" for item in self.board()["series"]))
+        self.assertTrue(all(item["stage"] == "planned" for item in self.board()["series"]))
         journal["pages"][0]["attempts"][0]["task"]["state"] = "submitted"
         self.write(cover_job, journal)
         items = self.board()["series"]
         self.assertEqual([item["name"] for item in items if item["stage"] == "generating"], ["方案 3"])
-        self.assertEqual({item["draft"]["seriesId"] for item in items if item["stage"] == "planning"},
+        self.assertEqual({item["draft"]["seriesId"] for item in items if item["stage"] == "planned"},
                          {"s01", "s02", "s04", "s05"})
         draft = next(item["draft"] for item in items if item["name"] == "方案 5")
         self.assertEqual(draft, {"seriesId": "s05", "theme": "主题 5", "cover": "用实拍展示细节",
                                  "pages": ["封面", "商品对比"]})
+
+        preview = cover_job.parent / "候选.jpg"
+        self.jpg(preview)
+        request = cover_job.parent / "request.json"
+        self.write(request, {"model": "cover-image-model"})
+        journal["textMode"] = "local"
+        journal["pages"][0]["attempts"][0].update(
+            task={"state": "completed"}, file={"savedPath": preview.name}, requestFile=request.name,
+        )
+        self.write(cover_job, journal)
+        generating = next(item for item in self.board()["series"] if item["name"] == "方案 3")
+        self.assertEqual(generating["stage"], "generating")
+        self.assertEqual([page["image"] for page in generating["pages"]], [True, False])
+        self.assertEqual(generating["pages"][0]["imageModel"], "cover-image-model")
+        self.assertEqual(self.index.image(generating["id"], 1), preview)
+
+    def test_delivery_model_follows_exported_image_instead_of_active_version(self):
+        self.register()
+        manifest = self.root / ".dashboard/batches/first.json"
+        batch = json.loads(manifest.read_text())
+        job = self.root / ".work/v2/works/one"
+        batch["series"][0]["job"] = str(job)
+        self.write(manifest, batch)
+
+        cover = self.folder / "01.jpg"
+        page = self.folder / "02.jpg"
+        self.jpg(cover)
+        self.jpg(page)
+        (self.folder / "发布计划.md").write_text("发布文案")
+        original = {"image": {"sha256": sha256(page.read_bytes()).hexdigest()},
+                    "parameters": {"model": "original-image-model"}}
+        revision = {"image": {"sha256": sha256(b"replacement image").hexdigest()},
+                    "parameters": {"model": "revision-image-model"}}
+        self.write(job / "record.json", {
+            "schema": 2, "id": "one", "outline": [{"number": 1}, {"number": 2}],
+            "cover": {"image": original["image"], "correction": "局部修订"},
+            "pages": {"2": {"active": 2, "versions": [original, revision]}},
+            "exports": [{"kind": "delivery", "completedAt": "2026-12-05T09:00:00.123456+08:00",
+                         "directory": str(self.folder)}],
+        })
+
+        item = self.board()["series"][0]
+        self.assertEqual(item["date"], "2026-12-04")
+        self.assertEqual(item["archivedAt"], "2026-12-05T01:00:00.123456+00:00")
+        pages = item["pages"]
+        self.assertNotIn("imageModel", pages[0])
+        self.assertTrue(pages[0]["imageEdited"])
+        self.assertEqual(pages[1]["imageModel"], "original-image-model")
+
+        page.write_bytes(page.read_bytes() + b"local edit")
+        rescanned = self.board()["series"][0]
+        self.assertEqual(rescanned["archivedAt"], item["archivedAt"])
+        self.assertNotIn("imageModel", rescanned["pages"][1])
 
     def test_review_waits_for_all_pages_then_exports_only_after_confirmation(self):
         from PIL import Image
@@ -133,6 +188,8 @@ class IndexTest(unittest.TestCase):
             self.index.save_publication(ready["id"], publication["version"], "另一处未同步的修改")
         delivered = self.index.review_series(ready["id"], saved["reviewToken"], "deliver")
         self.assertEqual(delivered["series"][0]["stage"], "delivered")
+        recorded = json.loads((self.job / "job.json").read_text())["deliveryCompletedAt"]
+        self.assertEqual(delivered["series"][0]["archivedAt"], recorded)
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["01.jpg", "02.jpg", "发布计划.md"])
         self.assertEqual((self.folder / "发布计划.md").read_text(), edited)
         self.assertFalse(self.index.publication_content(ready["id"])["editable"])
@@ -163,7 +220,8 @@ class IndexTest(unittest.TestCase):
         data["series"][0]["job"] = str(workdir)
         self.write(manifest, data)
         image = work_root / "assets" / "cover.jpg"
-        self.jpg(image)
+        image.parent.mkdir(parents=True)
+        Image.new("RGB", (24, 42), "red").save(image, xmp=b"<sample>AI-generated</sample>")
         self.write(workdir / "record.json", {
             "schema": 2, "id": "one", "name": "咖啡桌", "date": "2026-12-04",
             "outputDir": str(self.output), "policy": "manual", "test": False,
@@ -186,10 +244,48 @@ class IndexTest(unittest.TestCase):
         self.assertEqual(self.board()["series"][0]["stage"], "review")
         result = self.index.review_series(ready["id"], ready["reviewToken"], "deliver")
         self.assertEqual(result["series"][0]["stage"], "delivered")
-        self.assertEqual((self.folder / "01.jpg").read_bytes(), image.read_bytes())
+        with Image.open(self.folder / "01.jpg") as exported:
+            self.assertEqual(exported.size, (24, 42))
+            self.assertNotIn("xmp", exported.info)
+        with Image.open(image) as original:
+            self.assertIn("xmp", original.info)
         self.assertEqual((self.folder / "发布计划.md").read_text(), text)
         journal = json.loads((workdir / "record.json").read_text())
         self.assertEqual(journal["reviews"][-1]["stage"], "human")
+
+    def test_v2_composed_page_needing_rework_is_previewable_without_delivery(self):
+        self.register()
+        work_root = self.root / ".work" / "v2"
+        workdir = work_root / "works" / "one"
+        manifest = self.root / ".dashboard/batches/first.json"
+        batch = json.loads(manifest.read_text())
+        batch["series"][0]["job"] = str(workdir)
+        self.write(manifest, batch)
+        cover = workdir / "cover.jpg"
+        pending = work_root / "jobs" / "p02"
+        composed = pending / "composed.jpg"
+        self.jpg(cover)
+        self.jpg(composed)
+        self.write(workdir / "record.json", {
+            "schema": 2, "id": "one", "outputDir": str(self.output),
+            "outline": [{"number": 1}, {"number": 2}],
+            "cover": {"image": {"path": str(cover)}},
+            "pages": {"2": {"pending": {"job": str(pending)}}},
+        })
+        attempt = {"file": {"savedPath": composed.name}}
+        job = {"textMode": "local", "pages": [{"number": 1, "attempts": [attempt]}]}
+        self.write(pending / "job.json", job)
+        self.assertEqual(self.board()["series"][0]["stage"], "generating")
+
+        attempt["review"] = {"decision": "rework"}
+        self.write(pending / "job.json", job)
+        ready = self.board()["series"][0]
+        self.assertEqual(ready["stage"], "review")
+        self.assertEqual(ready["pages"][1]["status"], "rework")
+        self.assertEqual(self.index.image(ready["id"], 2), composed)
+        self.assertFalse(ready["canDeliver"])
+        with self.assertRaisesRegex(ReviewConflict, "第 2 页尚未通过质检"):
+            self.index.review_series(ready["id"], ready["reviewToken"], "deliver")
 
     def test_delivery_and_registered_retries_have_one_stable_identity(self):
         self.register()
@@ -338,6 +434,36 @@ class IndexTest(unittest.TestCase):
         self.assertTrue(journal.is_file())
         self.index = Index(self.root)
         self.assertEqual(self.board()["series"], [remaining[delivered["id"]]])
+
+    def test_trashing_progress_saves_only_the_selected_entry_and_rolls_back_a_failed_move(self):
+        self.register()
+        manifest = self.root / ".dashboard/batches/first.json"
+        batch = json.loads(manifest.read_text())
+        original = batch["series"][0]
+        batch["series"].append({"id": "two", "name": "第二套"})
+        self.write(manifest, batch)
+        journal = self.job / "job.json"
+        self.write(journal, {"pages": [{"number": 1}]})
+        items = self.board()["series"]
+        selected = next(item for item in items if item["name"] == original["name"])
+        other = next(item for item in items if item != selected)
+        trash = self.root / "test-trash.json"
+
+        def move(path):
+            if json.loads(path.read_text())["series"] != [original]:
+                raise OSError("无法移到废纸篓")
+            path.rename(trash)
+
+        result = self.index.remove_progress(
+            {item["id"]: (item["status"], item["updatedAt"]) for item in items}, move_to_trash=move,
+        )
+        self.assertEqual(set(result["failures"]), {other["id"]})
+        self.assertEqual([item["id"] for item in result["board"]["series"]], [other["id"]])
+        self.assertEqual(json.loads(trash.read_text()), {**batch, "series": [original]})
+        updated = json.loads(manifest.read_text())["series"]
+        self.assertTrue(updated[0]["discardedAt"])
+        self.assertEqual(updated[1], batch["series"][1])
+        self.assertTrue(journal.is_file())
 
     def test_hiding_registered_delivery_from_progress_keeps_it_in_library(self):
         self.register()

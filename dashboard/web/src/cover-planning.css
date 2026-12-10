@@ -1,0 +1,289 @@
+.cover-planning {
+  container: gallery-space / inline-size;
+  display: grid;
+  gap: 24px;
+  padding-block: 24px 40px;
+}
+
+.cover-planning-dialog.detail-dialog {
+  width: min(500px, 92vw);
+}
+
+.cover-planning-dialog .cover-planning-form,
+.cover-planning-dialog-body {
+  padding: 18px 20px 20px;
+}
+
+.cover-planning-dialog-actions {
+  justify-content: flex-end;
+}
+
+.cover-planning-form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.cover-planning-product,
+.cover-planning-idea {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.cover-planning-form-note,
+.cover-planning-optional {
+  color: #6b6572;
+  font-size: .875rem;
+  font-weight: 400;
+}
+
+.cover-planning-form-note {
+  margin: 0;
+}
+
+.cover-planning-templates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cover-planning-templates .outline-btn {
+  padding: 4px 8px;
+  font-size: .8125rem;
+}
+
+.cover-planning-idea textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #dddbe2;
+  border-radius: 7px;
+  background: white;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.cover-planning-actions,
+.cover-planning-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cover-planning-toolbar {
+  justify-content: space-between;
+}
+
+.cover-planning-toolbar.cover-planning-header {
+  justify-content: flex-end;
+  gap: 8px 16px;
+}
+
+.cover-planning-search {
+  margin-inline-end: auto;
+}
+
+.cover-planning-search > svg {
+  flex: none;
+}
+
+.cover-planning-create-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cover-planning-create-tools .select {
+  width: clamp(140px, 15vw, 230px);
+}
+
+.cover-planning-create-tools .cover-planning-enter {
+  flex: none;
+  white-space: nowrap;
+}
+
+.cover-planning-selection > [role="status"] {
+  color: #6b6572;
+  font-size: .84rem;
+  white-space: nowrap;
+}
+
+.cover-planning-selection .library-selection {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.cover-planning-batch-options {
+  display: grid;
+  gap: 8px;
+}
+
+.cover-planning-enter.outline-btn:enabled {
+  color: white;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.cover-planning-enter.outline-btn:enabled:hover {
+  background: color-mix(in srgb, var(--color-accent) 88%, black);
+  border-color: color-mix(in srgb, var(--color-accent) 88%, black);
+}
+
+.cover-planning-enter.outline-btn:enabled:focus-visible {
+  outline-color: white;
+}
+
+.cover-planning-cell {
+  overflow: hidden;
+  border: 1px solid #e0dde6;
+  border-radius: 8px;
+  background: white;
+}
+
+.cover-planning-cell[data-selected="true"] {
+  border-color: var(--color-accent);
+  background: #f1ecfa;
+}
+
+.cover-planning-card-caption {
+  padding: 8px 10px;
+  color: var(--color-ink);
+  font-size: .875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cover-planning-card-product {
+  padding: 0 10px 8px;
+}
+
+.cover-planning-card-image {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  background: #f4f1f6;
+}
+
+.cover-planning-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cover-planning-photo:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.cover-planning-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+}
+
+.cover-planning-card-tools {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 6px;
+  display: flex;
+  gap: 4px;
+  inset-inline-end: 6px;
+}
+
+.icon-btn.cover-planning-card-action,
+.icon-btn.cover-planning-card-action:hover {
+  background: transparent;
+}
+
+.cover-planning-card-action::before,
+.cover-planning-card-action > svg {
+  grid-area: 1 / 1;
+}
+
+.cover-planning-card-action::before {
+  content: "";
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid #e0dde6;
+  background: white;
+}
+
+.icon-btn.cover-planning-card-action:focus-visible {
+  outline: none;
+}
+
+.cover-planning-card-action:focus-visible::before {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cover-planning-cell:not(:hover, :has(:focus-visible)) .cover-planning-card-tools,
+  .cover-planning[data-selecting="false"] .cover-planning-cell:not(:hover, :has(:focus-visible)) .card-selection-button {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.icon-btn.cover-planning-delete:hover {
+  color: #96334a;
+}
+
+.cover-planning-delete:hover::before {
+  background: #fceff0;
+}
+
+.cover-planning-create-tools {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.cover-planning-push-field,
+.cover-planning-push-details {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cover-planning-push-field input,
+.cover-planning-push-details textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #dddbe2;
+  border-radius: 7px;
+  background: white;
+}
+
+.cover-planning-push-details dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+}
+
+.cover-planning-push-details dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.cover-planning-push-details details > :not(summary) {
+  margin-top: 8px;
+}
+
+.cover-planning-push-details summary {
+  cursor: pointer;
+}
+
+.cover-planning-push-details figure img {
+  max-height: 280px;
+  max-width: 100%;
+  object-fit: contain;
+}

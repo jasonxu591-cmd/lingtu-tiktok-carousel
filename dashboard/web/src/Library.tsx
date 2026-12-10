@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BookImage, Check, ImageOff, Layers2, Search, Trash2 } from "lucide-react"
+import { BookImage, ImageOff, Layers2, Search, Tag, Trash2 } from "lucide-react"
+import { CardSelectionButton } from "./CardSelectionButton"
 import { imageUrl, productName, seriesUrl, type Board, type Series } from "./data"
 import { Select } from "./Select"
 import "./library.css"
@@ -21,6 +22,7 @@ export function Library({ series, products, product, onProduct, onSelect, onNoti
   const [limit, setLimit] = useState(pageSize)
   const [selectedIds, setSelectedIds] = useState(() => new Set<string>())
   const [trashTarget, setTrashTarget] = useState<Series[]>([])
+  const [labelTarget, setLabelTarget] = useState<Series | null>(null)
   const [copying, setCopying] = useState(false)
   const loadMoreRef = useRef<HTMLDivElement>(null)
   const dates = useMemo(
@@ -43,9 +45,9 @@ export function Library({ series, products, product, onProduct, onSelect, onNoti
       )
       .sort(
         (a, b) =>
-          b.date.localeCompare(a.date) ||
-          b.updatedAt.localeCompare(a.updatedAt) ||
-          a.name.localeCompare(b.name, "zh-CN")
+          (b.archivedAt ?? b.updatedAt).localeCompare(a.archivedAt ?? a.updatedAt) ||
+          a.name.localeCompare(b.name, "zh-CN") ||
+          a.id.localeCompare(b.id)
       )
   }, [series, product, filterDate, query])
   const changed = Boolean(product || filterDate || query)
@@ -169,6 +171,7 @@ export function Library({ series, products, product, onProduct, onSelect, onNoti
         </div>
         {(changed || selecting) && (
           <div className="library-actions">
+            {selecting && <span className="library-selection-count" role="status">已选 {selected.length} 套</span>}
             {changed && (
               <div className="filter-summary">
                 <span role="status">筛选结果 · {filtered.length} 套</span>
@@ -182,9 +185,8 @@ export function Library({ series, products, product, onProduct, onSelect, onNoti
                 </button>
                 <button type="button" className="outline-btn"
                   onClick={() => setSelectedIds(new Set(allSelected ? [] : selectable.map((item) => item.id)))}>
-                  {allSelected ? "取消全选" : `全选${changed ? "筛选结果" : ""}（${selectable.length}）`}
+                  {allSelected ? "取消全选" : changed ? "全选筛选结果" : "全选"}
                 </button>
-                <span role="status">已选 {selected.length} 套</span>
                 <button type="button" className="outline-btn selection-trash" disabled={copying}
                   onClick={() => setTrashTarget(selected)}>移到废纸篓</button>
                 <button type="button" className="outline-btn" onClick={clearSelected}>取消</button>
@@ -206,16 +208,19 @@ export function Library({ series, products, product, onProduct, onSelect, onNoti
               <CoverCard series={s} selected={selecting && s.trashable ? selectedIds.has(s.id) : undefined}
                 onClick={() => selecting && s.trashable ? toggleSelected(s.id) : onSelect(s.id)} />
               {s.trashable && (
+                <CardSelectionButton label={`勾选「${s.name}」`} checked={selectedIds.has(s.id)}
+                  onToggle={() => toggleSelected(s.id)} />
+              )}
+              <button type="button" className={s.trashable ? "card-label has-trash" : "card-label"}
+                title={s.label ? "编辑标签" : "打标签"}
+                aria-label={`${s.label ? "编辑" : "添加"}「${s.name}」的标签`}
+                onClick={() => setLabelTarget(s)}>
+                <Tag size={15} aria-hidden="true" />
+              </button>
+              {s.trashable && (
                 <button type="button" className="card-trash" title="移到废纸篓"
                   aria-label={`将「${s.name}」移到废纸篓`} onClick={() => setTrashTarget([s])}>
                   <Trash2 size={16} aria-hidden="true" />
-                </button>
-              )}
-              {s.trashable && (
-                <button type="button" className="card-select" title={selectedIds.has(s.id) ? "取消勾选" : "勾选成品"}
-                  aria-label={`勾选「${s.name}」`} aria-pressed={selectedIds.has(s.id)}
-                  onClick={() => toggleSelected(s.id)}>
-                  <Check size={14} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -223,15 +228,84 @@ export function Library({ series, products, product, onProduct, onSelect, onNoti
         </div>
       )}
       {hasMore && <div className="h-px" ref={loadMoreRef} aria-hidden="true" />}
+      {labelTarget && <LabelDialog series={labelTarget} onClose={() => setLabelTarget(null)}
+        onSave={(board) => {
+          onBoardChange(board)
+          setLabelTarget(null)
+        }} />}
       {trashTarget.length > 0 && <TrashDialog items={trashTarget} onClose={() => setTrashTarget([])}
         onSuccess={completeTrash} />}
     </section>
   )
 }
 
-export function TrashDialog({ items, progress = false, onClose, onSuccess }: {
+function LabelDialog({ series, onClose, onSave }: {
+  series: Series
+  onClose: () => void
+  onSave: (board: Board) => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [label, setLabel] = useState(series.label ?? "")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+
+  async function save(value: string) {
+    setBusy(true)
+    setError("")
+    try {
+      const response = await fetch(seriesUrl(series.id) + "/label", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: value.trim() }),
+      })
+      if (!response.ok) {
+        const problem = await response.json().catch(() => null)
+        setError(typeof problem?.detail === "string" ? problem.detail : "暂时无法保存标签，请重试")
+        return
+      }
+      onSave(await response.json())
+    } catch {
+      setError("暂时无法保存标签，请重试")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <dialog className="label-dialog" ref={ref} aria-labelledby="delivery-label-title"
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!busy) onClose()
+      }}>
+      <h2 id="delivery-label-title">{series.label ? "编辑标签" : "打标签"}</h2>
+      <p>{series.name}</p>
+      <form onSubmit={(event) => {
+        event.preventDefault()
+        if (!busy && label.trim()) void save(label)
+      }}>
+        <input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={24}
+          aria-label="标签名称" placeholder="输入标签名称" autoFocus disabled={busy} />
+        {error && <p className="label-error" role="alert">{error}</p>}
+        <div className="label-actions">
+          {series.label && <button type="button" className="outline-btn label-remove" disabled={busy}
+            onClick={() => void save("")}>移除标签</button>}
+          <button type="button" className="outline-btn" disabled={busy} onClick={onClose}>取消</button>
+          <button type="submit" className="outline-btn label-save" disabled={busy || !label.trim()}>
+            {busy ? "保存中…" : "保存"}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
+function TrashDialog({ items, onClose, onSuccess }: {
   items: Series[]
-  progress?: boolean
   onClose: () => void
   onSuccess: (board: Board, failures: Record<string, string>) => void
 }) {
@@ -241,7 +315,6 @@ export function TrashDialog({ items, progress = false, onClose, onSuccess }: {
   const batch = items.length > 1
   const [series] = items
   const delivered = items.filter((item) => item.status === "delivered")
-  const pending = items.length - delivered.length
   useEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
@@ -253,13 +326,7 @@ export function TrashDialog({ items, progress = false, onClose, onSuccess }: {
     setError("")
     try {
       const query = new URLSearchParams({ updated_at: series.updatedAt })
-      const response = progress
-        ? await fetch("/api/progress/remove", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(Object.fromEntries(items.map(({ id, status, updatedAt }) => [id, { status, updatedAt }]))),
-          })
-        : batch
+      const response = batch
         ? await fetch("/api/series/trash", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -268,7 +335,7 @@ export function TrashDialog({ items, progress = false, onClose, onSuccess }: {
         : await fetch(seriesUrl(series.id) + "/trash?" + query, { method: "POST" })
       const body = await response.json()
       if (response.ok) {
-        if (progress || batch) onSuccess(body.board, body.failures)
+        if (batch) onSuccess(body.board, body.failures)
         else onSuccess(body, {})
       }
       else setError(typeof body.detail === "string" ? body.detail : "移除失败，请重试。")
@@ -282,22 +349,18 @@ export function TrashDialog({ items, progress = false, onClose, onSuccess }: {
   return (
     <dialog ref={ref} className="trash-dialog" aria-labelledby="trash-title" aria-describedby="trash-description"
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
-      <h2 id="trash-title">{progress
-        ? batch ? `从生成进度移除选中的 ${items.length} 套图文？` : `从生成进度移除「${series.name}」？`
-        : batch ? `将选中的 ${items.length} 套图文移到废纸篓？` : "将这套图文移到废纸篓？"}</h2>
+      <h2 id="trash-title">{batch ? `将选中的 ${items.length} 套图文移到废纸篓？` : "将这套图文移到废纸篓？"}</h2>
       <div id="trash-description">
-        {progress && delivered.length > 0 && <p>已交付图文的图片和发布计划仍可在成品库查看。</p>}
-        {progress && pending > 0 && <p>未交付图文的任务文件会保留。已提交的生成任务仍会继续。</p>}
-        {!progress && <p>
+        <p>
           {batch ? `${delivered.length} 套已交付图文的` : `「${series.name}」的`}
           {delivered.reduce((total, item) => total + item.pages.length, 0)} 张图片和发布计划会一起移走，可在 Finder 的废纸篓中恢复。
-        </p>}
+        </p>
       </div>
       {error && <p className="trash-error" role="alert">{error}</p>}
       <div className="trash-actions">
         <button type="button" className="outline-btn" autoFocus disabled={busy} onClick={onClose}>取消</button>
         <button type="button" className="outline-btn trash-confirm" disabled={busy} onClick={() => void confirm()}>
-          {busy ? "正在移除…" : progress ? "移除" : "移到废纸篓"}
+          {busy ? "正在移除…" : "移到废纸篓"}
         </button>
       </div>
     </dialog>
@@ -306,15 +369,17 @@ export function TrashDialog({ items, progress = false, onClose, onSuccess }: {
 
 function CoverCard({ series, selected, onClick }: { series: Series; selected?: boolean; onClick: () => void }) {
   const page = series.pages.find((p) => p.image)
+  const cardLabel = selected === undefined ? series.name + "，查看图文" : series.name
   return (
     <button type="button" className="cover-card" onClick={onClick} aria-pressed={selected}
-      aria-label={selected === undefined ? series.name + "，查看图文" : series.name}>
+      aria-label={series.label ? `${cardLabel}，标签：${series.label}` : cardLabel}>
       <div className="cover-image">
         {page ? (
           <img loading="lazy" decoding="async" src={imageUrl(series, page, true)} alt="" />
         ) : (
           <ImageOff size={28} />
         )}
+        {series.label && <span className="delivery-label" title={series.label}>{series.label}</span>}
         <span className="page-count">
           <Layers2 size={13} />
           {series.pages.length} 页

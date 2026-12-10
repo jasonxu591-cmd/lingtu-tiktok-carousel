@@ -20,7 +20,12 @@ import base64
 
 CHECKS = ("text_correct", "product_consistent", "language_correct", "mobile_readable", "narrative_fulfilled", "reference_identity_removed", "facts_supported")
 LOCAL_TEXT = "local"
-ROLES = {"layout": "只参考页面作用、构图、色彩和文字层级，不复制人物、品牌、原文案、水印或独特插画", "product": "本次用户素材，保持商品 SKU、颜色、包装、配件及有依据的人物身份", "continuity": "本组已验收页，只用于连续性，不能取代用户原始商品素材"}
+ROLES = {
+    "layout": "只参考页面作用、构图、色彩和文字层级，不复制人物、品牌、原文案、水印或独特插画",
+    "selected-cover": "本次用户已选的封面方向，仅参考构图、场景和视觉风格，重新生成完整画面，禁止直接放大、裁切、抠贴或沿用切片像素",
+    "product": "本次用户素材，保持商品 SKU、颜色、包装、配件及有依据的人物身份",
+    "continuity": "本组已验收页，仅用于延续角色设定和视觉风格，不能取代用户原始商品素材。按本页动作、朝向和机位重新生成人物及环境，禁止复用旧图人物像素或抠贴",
+}
 STATES = {"quoted", "submitting", "queued", "submitted", "processing", "finalizing", "completed", "failed", "pending", "outcome_unknown"}
 BOARD_ROOT = (Path(__file__).resolve().parent / "../../../..").resolve()
 
@@ -505,6 +510,17 @@ def compose_image(source, destination, layout, *, no_overlay=False):
         align = block.get("align", "left")
         require(align in ("left", "center", "right"), "文字对齐须为 left、center 或 right")
         font = ImageFont.truetype(font_path, size, index=font_index)
+        weight = block.get("fontWeight", layout.get("fontWeight"))
+        if weight is not None:
+            require(type(weight) is int and 100 <= weight <= 900, "可变字体字重须为 100 到 900 的整数")
+            try:
+                axes = font.get_variation_axes()
+            except OSError as error:
+                raise ValueError("fontWeight 需要支持字重调整的可变字体") from error
+            weight_axis = next((axis for axis in axes if axis["name"] == b"Weight"), None)
+            require(weight_axis and weight_axis["minimum"] <= weight <= weight_axis["maximum"],
+                    "所选字体不支持该字重")
+            font.set_variation_by_axes([weight if axis is weight_axis else axis["default"] for axis in axes])
         spacing = round(size * 0.2)
         ink = ImageColor.getcolor(block.get("color", "#FFFFFF"), "RGB")
         outline = ImageColor.getcolor(block.get("strokeColor", "#000000"), "RGB")
@@ -518,10 +534,11 @@ def compose_image(source, destination, layout, *, no_overlay=False):
     image.save(destination, "JPEG", quality=95, subsampling=0)
 
 
-def jpeg(source, destination):
+def jpeg(source, destination, *, clean_metadata=False):
     try:
         from PIL import Image, ImageOps
     except ImportError:
+        require(not clean_metadata, "清理图片元数据需要使用已安装 Pillow 的 Python")
         tool = shutil.which("sips")
         require(tool, "交付 JPG 需要 Pillow 或 macOS sips；请在允许的环境准备转换工具，不能仅改扩展名")
         subprocess.run([tool, "-s", "format", "jpeg", str(source), "--out", str(destination)], check=True, capture_output=True, timeout=60)
@@ -530,6 +547,24 @@ def jpeg(source, destination):
     Image.MAX_IMAGE_PIXELS = 40000000
     with Image.open(source) as opened:
         require(getattr(opened, "n_frames", 1) == 1 and opened.width * opened.height <= 40000000, "成品须为尺寸合理的静态图")
+        if clean_metadata:
+            oriented = ImageOps.exif_transpose(opened)
+            # Start with fresh image data. Only carry over a color profile compatible
+            # with the JPEG mode, including grayscale and CMYK profiles.
+            mode = "L" if oriented.mode == "LA" else oriented.mode
+            if mode not in {"RGB", "L", "CMYK"}:
+                mode = "RGB"
+            clean = Image.new(mode, oriented.size, "white")
+            if oriented.mode == "LA":
+                clean.paste(oriented.getchannel("L"), mask=oriented.getchannel("A"))
+            elif mode == oriented.mode and "transparency" not in oriented.info:
+                clean.paste(oriented)
+            else:
+                rgba = oriented.convert("RGBA")
+                clean.paste(rgba.convert(mode), mask=rgba.getchannel("A"))
+            profile = opened.info.get("icc_profile") if oriented.mode in {"RGB", "RGBA", "P", "CMYK", "L", "LA"} else None
+            clean.save(destination, "JPEG", quality=95, subsampling=0, icc_profile=profile)
+            return
         image = ImageOps.exif_transpose(opened).convert("RGBA")
         background = Image.new("RGB", image.size, "white")
         background.paste(image, mask=image.getchannel("A"))

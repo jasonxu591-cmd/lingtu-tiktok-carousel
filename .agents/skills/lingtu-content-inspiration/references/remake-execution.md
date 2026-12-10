@@ -34,9 +34,9 @@ plan.json 至少包含以下结构。示例只说明字段，实际文字与素�
 
 按[策划规则](remake-planning.md#视觉风格与关键细节用图)记录主风格，在封面或细节页填写单页 `visualStyle` 来覆盖。生成页通过每页 `prompt` 落实风格。
 
-实拍原图直接做底图时，该页填写 `number`、`purpose`、`text` 和 `sourcePhoto`。`sourcePhoto` 使用本地实拍文件的绝对路径。需要裁切或留边时，填写本地处理版本的路径，并在素材分析中记录原图。实拍页可省略生成用的 `prompt` 和 `references`，与生成页使用同一套页序。
+只有用户明确指定某页直接展示实拍凭证时，该页才使用原照做底图。这类页面填写 `number`、`purpose`、`text` 和 `sourcePhoto`。`sourcePhoto` 使用本地实拍文件的绝对路径。需要裁切或留边时，填写本地处理版本的路径，并在素材分析中记录原图。实拍页可省略生成用的 `prompt` 和 `references`，与生成页使用同一套页序。
 
-`layout` 只参考页面作用、摄影构图和色彩，`product` 锁定用户商品与身份；只有确需连续性时加入 `continuity`（优先用已通过页的原始底图），不能替代原商品素材。每个生成页只传相关参考，顺序就是 image_urls 顺序；生成页有商品露出时必须有 product 参考。每个生成页独立任务、n=1；用户未指定分辨率时固定 1K；模型不支持 1K 就停止，不自动改成 2K/4K、其他模型或最低可用规格。WORKFLOW request、CLI prepare 及批量 submit 都应显式传 --resolution 1K；只有用户明确指定其他分辨率时才在这三个阶段传同一指定值，不能依赖旧 JSON 中的规格；独立任务默认批量提交并发生成，不是等一页出图验收后再提交下一页。不把全组参考塞进所有页面，也不照搬旧接口的 model/size/nums 参数。
+`layout` 只参考页面作用、摄影构图和色彩，`product` 锁定用户商品与身份；只有确需连续性时加入 `continuity`（优先用已通过页的原始底图），不能替代原商品素材。每个生成页只传相关参考，顺序就是 image_urls 顺序；生成页有商品露出时必须有 product 参考。每个生成页独立任务、n=1；用户未指定分辨率时固定 1K；模型不支持 1K 就停止，不自动改成 2K/4K、其他模型或最低可用规格。WORKFLOW request、CLI prepare 及批量 submit 都应显式传同一个目录分辨率值，默认取报价组合中的 `1K` 或 `1k`；用户明确指定其他分辨率时才改用相应规格，不能依赖旧 JSON 中的规格；独立任务默认批量提交并发生成，不是等一页出图验收后再提交下一页。不把全组参考塞进所有页面，也不照搬旧接口的 model/size/nums 参数。
 
 ```sh
 python3 WORKFLOW init --job <新内部目录> --output-dir <独立成品根目录> --plan-file <plan.json>
@@ -68,15 +68,15 @@ python3 WORKFLOW asset --job <内部目录> --path <原图片绝对路径> --res
 
 先对含 `sourcePhoto` 的页面运行 `attempt --page N`。返回 `next: compose` 后走本地排版与验收。混合图集仅为生成页准备请求，整套都是实拍原图时直接进入本地排版。
 
-先运行 `images models --json`，核对固定 1K 与所选 model/size/quality 是否有已定价组合；没有则停止，不能自行升档。用户明确指定其他分辨率时才核对该指定规格。不要从示例推断可用模型或固定价格。
+按[图片模型与分辨率选择](creation.md#图片模型与分辨率选择)确定模型。先运行 `images models --json`，核对固定 1K 与所选 model/size/quality 是否有已定价组合；没有则停止，不能自行升档。用户明确指定其他分辨率时才核对该指定规格。不要从示例推断可用模型或固定价格。
 
 先为所有页面准备请求与内部算力参数。下列单页命令仅本地建档，不请求报价、不提交生成、不扣费；不要在此阶段插入逐页等待：
 
 ```sh
 python3 WORKFLOW attempt --job <内部目录> --page 1
-python3 WORKFLOW request --job <内部目录> --page 1 --model <目录模型> --size <目录比例> --resolution 1K --quality <目录质量>
+python3 WORKFLOW request --job <内部目录> --page 1 --model <目录模型> --size <目录比例> --resolution <目录分辨率> --quality <目录质量>
 # 使用 request 返回的 requestFile 和 requestId，不能另造 UUID。
-lingtu inspiration images prepare --resolution 1K --request-file <requestFile> --request-id <requestId> --max-credits <本页内部上限> --json
+lingtu inspiration images prepare --resolution <目录分辨率> --request-file <requestFile> --request-id <requestId> --max-credits <本页内部上限> --json
 python3 WORKFLOW prepare --job <内部目录> --page 1 --response-file <本页prepare.json>
 ```
 
@@ -86,8 +86,10 @@ python3 WORKFLOW prepare --job <内部目录> --page 1 --response-file <本页pr
 
 ## 多套图文的样片与批量验收
 
+在本项目内按[生图质量与返工控制](../../../../工作流.md#生图质量与返工控制)确定哪些页面先试做、什么时候可以扩大生成，并在原任务档案保留验收和返工记录。
+
 1. 开工核对用户这次要新增的套数与已有交付。按方案定位信息和实际成品核对，复制内容里的默认套数仅供参考。为各套安排不同的事件、人物动作或镜头，同时沿用已确认的主风格和叙事节奏。用户允许共用文案时，各套沿用同一套文字。
-2. 根据用户确认的目标平台手机安全区做构图。用户给了安全区截图或模板时按其边界执行，文案、颜色标签和选色小图都留出内边距，避开人物表情和商品关键细节。安全区辅助线仅用于校对。保留无字底图和排版配置，用户要求换字体时一并提供可重排的源文件。
+2. 根据用户确认的目标平台手机安全区做构图。用户给了安全区截图或模板时按其边界执行，文案、颜色标签和选色小图都留出内边距，避开人物表情和商品关键细节。首图按实际底图确定文案的位置、对齐、字号和断行。重生成后重选落点，优先选主体以外有足够反差的留白，同批首图并排看文字位置和构图。安全区辅助线仅用于校对。保留无字底图和排版配置，用户要求换字体时一并提供可重排的源文件。
 3. 沿用原流程的首图选择与验收。扩到其余套数前，从首套选商品首次清楚出镜和后续重点展示的页面做样片。对照素材清单，按同款、同色、同角度实拍核对关键部件的数量、位置、比例和轮廓。分别检查不同方向的结构，按机位保留自然遮挡。需要展示两个面的页面，提前选能同时看清的角度。样片通过原尺寸商品检查和手机尺寸排版检查后，再并行推进剩余套数。
 4. 个别页面出现结构或排版问题时，复查整批使用相同机位或版式的页面，只返工受影响的页。按实际落盘的完整系列统计交付套数，每套核对 JPG 页数、顺序和 `发布计划.md`。通过工作台交付的，修页后核对本地 JPG、工作台原图和缩略图均已更新。
 
@@ -96,13 +98,13 @@ python3 WORKFLOW prepare --job <内部目录> --page 1 --response-file <本页pr
 开始逐页 prepare 前先选择本次创作工作区。用随包检查工具确认 CLI 支持 `inspiration images batches prepare`。把同一工作区中最多 20 个相互独立的已准备页面提交到一个服务端任务组。
 
 ```sh
-python3 <Skill目录>/scripts/remake_batch.py submit --resolution 1K --job <内部目录> --cli <CLI绝对路径> --env <同一环境>
+python3 <Skill目录>/scripts/remake_batch.py submit --resolution <目录分辨率> --job <内部目录> --cli <CLI绝对路径> --env <同一环境>
 python3 <Skill目录>/scripts/remake_batch.py get --job <内部目录> --cli <CLI绝对路径> --env <同一环境>
 # 只有用户明确继续原批次时，选择这一批的待提交页：
 python3 <Skill目录>/scripts/remake_batch.py continue --job <内部目录> --cli <CLI绝对路径> --env <同一环境> --pages 2 3
 ```
 
-`submit` 在发送前锁定本地页面、原请求和批次引用。服务端在提交前分配子任务 UUID。收到批次响应后按原始顺序核对页面提示词和算力上限，再将子任务引用写回原档案。批次显示 submitted 只表示提交，成品仍按子任务查询。默认分辨率为 1K；只有用户明确指定其他分辨率时才传 `--resolution`，且与每页已建档请求保持一致。
+`submit` 在发送前锁定本地页面、原请求和批次引用。服务端在提交前分配子任务 UUID。收到批次响应后按原始顺序核对页面提示词和算力上限，再将子任务引用写回原档案。批次显示 submitted 只表示提交，成品仍按子任务查询。默认使用 1K 规格。始终显式传 `--resolution`，按每页已建档请求的原值提交。
 
 本地中断、超时或部分提交时先运行 `get`。再次执行 `submit` 会查询选中页面已绑定的原批次。只有用户明确要求继续，才运行 `continue`；服务端继续未接受项目。原批次查不到或存在待核对的结果时报告状态，保留引用及原输入。已经提交的旧版独立任务继续用 `get` 查询。只有明确选择逐页提交、且页面未进入任何服务端批次时才用 `--individual`。
 
@@ -112,7 +114,7 @@ python3 <Skill目录>/scripts/remake_batch.py continue --job <内部目录> --cl
 
 ## 下载、本地叠字与看图验收
 
-开始生图前用实际运行 Python 执行 `python3 -c "import PIL"`。缺少 Pillow 时在工作区现有虚拟环境中安装或新建虚拟环境，使用该环境的 Python 运行 `compose`。选用覆盖目标语言的本地字体。
+开始生图前用实际运行 Python 执行 `python3 -c "import PIL"`。缺少 Pillow 时在工作区现有虚拟环境中安装或新建虚拟环境，使用该环境的 Python 运行 `compose`。选用覆盖目标语言的本地字体。本项目优先从 `.dashboard/fonts/` 的灵途创作同源 Noto 字体中按页面选择。生活叙事可用 Noto Sans，纸艺或绘本场景可用 Noto Serif，正体和斜体需按实际画面试排。中文可用 Noto Sans SC。保留许可文件，其他电脑缺少该目录时按随附的来源说明取得字体。
 
 批量脚本会立即保存已完成且已确认结算的底图。手动恢复单页时，用 `tasks download <ref> --directory <新的内部下载目录> --json` 下载，再用 `files --job <内部目录> --page 1 --response-file <download.json>` 关联原文件。下载失败沿用原 ref 恢复，已保存的页先处理。
 
@@ -128,7 +130,7 @@ python3 <Skill目录>/scripts/remake_batch.py continue --job <内部目录> --cl
 }
 ```
 
-`box` 是按实际图宽高归一化的左、上、宽、高，`size` 与可选的 `strokeWidth` 是像素值。文字用显式换行，可加多个文字块。默认左对齐、白字、无描边；可设 `strokeColor`，也可按块覆盖 `font` 和 `fontIndex`。合成时会检查文字是否超出区域，按原图尺寸写入内部档案的 `待验收/`。
+`box` 是按实际图宽高归一化的左、上、宽、高，`size` 与可选的 `strokeWidth` 是像素值。文字用显式换行，可加多个文字块。默认左对齐、白字、无描边；可设 `strokeColor`，也可按块覆盖 `font` 和 `fontIndex`。使用可调字重的字体时可在整页或单个文字块设置 `fontWeight`，取值为 100 到 900 的整数。合成时会检查文字是否超出区域，按原图尺寸写入内部档案的 `待验收/`。
 
 ```sh
 python3 WORKFLOW compose --job <内部目录> --page 1 --layout-file <本页排版.json>
@@ -154,6 +156,14 @@ python3 WORKFLOW compose --job <内部目录> --page 1 --layout-file <本页排�
 ```
 
 检查文字逐字正确、无多余字/水印/昵称、商品 SKU 与包装一致、语言和用户覆盖正确、手机可读、符合本页内容作用、无照抄身份或虚构事实。没有视觉能力或图片无法打开时说明未验收，不填全 true。
+
+提交前逐页对照[出镜人物与目标市场](remake-planning.md#出镜人物与目标市场)核对实际请求的选角、人数和参考职责。老任务续跑也检查未提交页，有不符时按未提交修订流程更新。已提交的原请求按原引用保存，成图先核对选角；不符合时走逐页返工。
+
+人物页对照[出镜人物与目标市场](remake-planning.md#出镜人物与目标市场)检查谁在佩戴、人物年龄感及比例、衣着和动作、场景与跨页连续性。背影也从肩宽、身高、衣服和动作核对。人物与方案不符时记录于 `notes`，将 `narrative_fulfilled` 判为未通过并标记返工。首图或前序参考有同类偏差时，先修正作为连续性依据的页面，再逐页复核依赖它的成图。
+
+验收生成页时，将下载的底图与实际使用的参考图并排放大，核对主体轮廓、布纹或褶皱、边缘遮挡和接触阴影，判断有无从原图抠贴商品、人物或局部。也要比对人物、服装、背景和取景，并与相邻页核对是否重复裁切同一底图。发现原图直用、截图、裁切拼贴、抠贴或照搬原照非商品元素时，在验收备注记录对应参考图和重合位置，提交返工并重新生成底图。
+
+人物页还须与首图、同套其他人物页并排核对，包括非相邻页。按头身朝向、手脚动作、衣褶和全身轮廓判断是否有独立镜头。动作重复或人物轮廓大面积重合即判返工，即使背景、景别或机位有变化。记录重合页码和位置，撤掉造成重合的成图参考，保留必要商品原照，按新动作和机位整图生成。
 
 文案、字号、换行、位置或对比度有问题时，修订排版文件后对同一页再次执行 `compose`，查看并重新验收新图。只有底图本身有关键错误才考虑重新生图：对已合成的问题页提交 `decision=rework` 报告，记录具体问题。实拍底图需要替换时，在修订方案中填写可核对的新 `sourcePhoto`。用 `attempt --page 1 --reason <原因> --revision-file <revision.json>` 建立修订记录，再按新底图来源继续。默认每页最多两次生成返工，遵守用户主动指定的限制。合格页复用。
 

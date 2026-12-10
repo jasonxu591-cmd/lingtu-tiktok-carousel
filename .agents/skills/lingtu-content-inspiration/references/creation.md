@@ -2,7 +2,7 @@
 
 仅在任务需要时读取本说明。运行前分别通过 `lingtu schema inspiration extract submit --json`、`lingtu schema inspiration images prepare --json` 确认新命令存在；缺少则用本 Skill 安装工具 `--ensure --capability inspiration --require-command inspiration extract submit`（或 images prepare）准备兼容版本。旧 quote/submit 远端两步协议已停用，不回退旧命令。安装成功不代表后端已部署，404/503 时如实说明，不直接调用上游或模拟网页 Cookie。
 
-只使用同一系统 create 的灵途用户 API Key。用户无需提供 Anycap Key；任何服务端密钥都不能下发、复制或写入终端。完整平台接口说明为 https://create.ailingtu.cn/docs/content-extraction.md 和 /docs/image-generation.md。
+只使用同一系统 create 的灵途用户 API Key。任何服务端密钥都不能下发、复制或写入终端。完整平台接口说明为 https://create.ailingtu.cn/docs/content-extraction.md 和 /docs/image-generation.md。
 
 ## 工作区与计费预览
 
@@ -63,9 +63,13 @@ lingtu inspiration tasks wait '<ref>' --request-timeout 5m --json
 生成图片完成后立即执行下载和本地保存，优先用批量工具的自动落盘流程；只有链接或说明文档不算交付。下载受阻保留原任务继续恢复下载，不重新生成。
 
 
-## 图片分辨率选择
+## 图片模型与分辨率选择
 
-用户未明确指定分辨率时固定使用 `1K`，图片 prepare/submit 命令必须显式传 `--resolution 1K`，请求 JSON 也写 1K。模型或所选比例/质量组合不支持 1K 时立即停止并说明原因，不自动切到 2K/4K、其他模型或最低可用分辨率。只有用户明确指定其他分辨率时，才在本次命令显式传对应 `--resolution`；旧请求 JSON、模型目录排序及画质修饰词都不视为用户选择。
+工作台顶栏「生图模型」保存本项目的默认选择，适用于新建的复刻首图、续页和封面试做。每次准备新请求前读取项目根目录的 `.dashboard/image-model.json`，以其中的 `model` 为默认模型。文件尚未创建时使用 Nano Banana 2.1（模型 ID `gemini-nano-banana-2.1`）。用户指定模型时优先用指定模型，续跑已建档的请求时沿用原模型和规格。
+
+从 `lingtu inspiration images models --json` 核对所选模型的比例、分辨率、质量和参考图数量，将实际模型 ID 和目录支持的组合写入请求。设置文件存在但读取失败时，先核对工作台设置，避免未经确认切换模型。
+
+用户未明确指定分辨率时固定使用 1K。核对目录时把 `1K` 和 `1k` 视为同一规格；请求 JSON 和 prepare/submit 的显式 `--resolution` 参数都使用所选报价组合中的原始写法，服务端按原值匹配。模型或所选比例/质量组合不支持 1K 时立即停止并说明原因，不自动切到 2K/4K、其他模型或最低可用分辨率。只有用户明确指定其他分辨率时，才在本次命令显式传对应 `--resolution`；旧请求 JSON、模型目录排序及画质修饰词都不视为用户选择。
 
 CLI 图片分辨率规则（preview.38 起）：只认显式 `--resolution`；未传该参数时固定 1K，即使请求 JSON 写着 2K/4K 也以 1K 预览和提交。`images prepare`、`images submit`、`tasks submit --kind image` 均执行同一规则，不自动升档或重提。用户明确指定其他分辨率时，prepare 和 submit 必须重复传同一个 `--resolution`，不能仅靠 JSON 或 ref 保留选择。prepare 只在本地返回生效 input，不联网验证模型；预览/服务端拒绝 1K 时停止，不能为绕过错误改成 2K。原请求文件不被改写。
 

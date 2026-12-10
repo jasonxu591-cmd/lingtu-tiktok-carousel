@@ -19,7 +19,7 @@
   text-align: start;
 }
 
-.select-trigger:hover,
+.select-trigger:not(:disabled):hover,
 .select-trigger[aria-expanded="true"] {
   border-color: var(--color-accent);
 }

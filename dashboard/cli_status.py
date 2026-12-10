@@ -1,8 +1,10 @@
-"""Read the local Lingtu CLI and its sign-in status for the header."""
+"""Read local Lingtu CLI authorization and product balances."""
 
 import json
+import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -10,6 +12,22 @@ SETUP = (
     Path(__file__).resolve().parents[1]
     / ".agents/skills/lingtu-content-inspiration/scripts/setup_cli.py"
 )
+PRODUCTS = ("create", "lingtuai", "audio", "link2", "paijian")
+PRODUCT_STATES = {
+    "verified": "authorized",
+    "identity_unavailable": "authorized",
+    "unconfigured": "unauthorized",
+    "authentication_required": "expired",
+}
+BALANCE_STATES = {
+    "ready": "ready",
+    "unselected": "workspace_required",
+    "invalid_selection": "workspace_required",
+    "missing_scope": "permission_required",
+    "unauthorized": "permission_required",
+    "authorization_required": "permission_required",
+}
+UNITS = {"create": "算力", "lingtuai": "点", "audio": "算力", "link2": "积分"}
 
 
 def run_json(command):
@@ -22,24 +40,47 @@ def run_json(command):
 
 
 def cli_data(cli, *args):
-    payload = run_json([cli, *args, "--request-timeout", "4s", "--json"])
+    return result_data(cli_result(cli, *args))
+
+
+def cli_result(cli, *args):
+    return run_json([cli, *args, "--request-timeout", "4s", "--json"])
+
+
+def result_data(payload):
     data = payload.get("data")
     return data if payload.get("ok") is True and isinstance(data, dict) else {}
 
 
-def read_cli_status():
+def balance_overview(cli):
+    products = cli_data(cli, "balance", "--all").get("products")
+    if not isinstance(products, list):
+        return {}
+    return {
+        product["system"]: product
+        for product in products
+        if isinstance(product, dict) and product.get("system") in PRODUCTS
+    }
+
+
+def checked_cli():
     check = run_json([
         sys.executable, str(SETUP), "--check", "--capability", "inspiration",
         "--require-command", "auth", "status", "--json",
     ])
     state = check.get("state")
-    if state == "missing":
-        return {"state": "missing"}
-    if state == "upgrade_required":
-        return {"state": "upgrade_required"}
+    if state in ("missing", "upgrade_required"):
+        return state, None
     cli = check.get("cli")
     if state != "ready" or not isinstance(cli, str) or not Path(cli).is_absolute():
-        return {"state": "unavailable"}
+        return "unavailable", None
+    return "ready", cli
+
+
+def read_cli_status():
+    state, cli = checked_cli()
+    if cli is None:
+        return {"state": state}
 
     auth_command = ("auth", "status", "--system", "create")
     auth = cli_data(cli, *auth_command)
@@ -49,4 +90,97 @@ def read_cli_status():
     if auth.get("verified") is not True:
         return {"state": "unverified"}
 
-    return {"state": "signed_in"}
+    status = {"state": "signed_in"}
+    account_id = auth.get("accountId")
+    if type(account_id) is int and account_id > 0:
+        status["accountId"] = str(account_id)
+    overview = balance_overview(cli).get("create", {})
+    nickname = overview.get("account_name")
+    if overview.get("state") == "verified" and isinstance(nickname, str) and nickname.strip():
+        status["nickname"] = nickname.strip()[:120]
+
+    name = overview.get("workspace_name")
+    if not isinstance(name, str) or not name.strip():
+        workspace = cli_data(cli, "workspace", "current").get("workspace")
+        name = workspace.get("name") if isinstance(workspace, dict) else None
+    if isinstance(name, str) and name.strip():
+        status["workspace"] = name.strip()[:120]
+    return status
+
+
+def verify_authorization(cli, system):
+    command = ("auth", "status", "--system", system)
+    auth = cli_data(cli, *command)
+    if auth.get("configured") is False:
+        return "unauthorized"
+    if auth.get("configured") is not True:
+        return "unavailable"
+    result = cli_result(cli, *command, "--verify")
+    if result_data(result).get("verified") is True:
+        return "authorized"
+    error = result.get("error")
+    if isinstance(error, dict) and error.get("type") in ("authentication", "authorization"):
+        return "expired"
+    return "unavailable"
+
+
+def amount(value):
+    if type(value) is int:
+        value = str(value)
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,30}(?:\.[0-9]{1,12})?", value):
+        return value
+    return None
+
+
+def public_product(system, overview, state):
+    row = {"system": system, "state": state}
+    if state != "authorized":
+        return row
+
+    for source, target in (("account_name", "account"), ("workspace_name", "workspace")):
+        value = overview.get(source)
+        if isinstance(value, str) and value.strip():
+            row[target] = value.strip()[:120]
+
+    balance = BALANCE_STATES.get(overview.get("balance_state"), "unavailable")
+    row["balanceState"] = balance
+    if balance == "ready":
+        available = amount(overview.get("points" if system == "link2" else "available"))
+        if available is None:
+            row["balanceState"] = "unavailable"
+        else:
+            row.update(available=available, unit=UNITS.get(system, ""))
+        frozen = amount(overview.get("frozen"))
+        if frozen is not None and available is not None:
+            row["frozen"] = frozen
+
+    shared = overview.get("shared_credits")
+    if system == "link2" and isinstance(shared, dict):
+        if shared.get("status") == "unauthorized":
+            row["sharedState"] = "permission_required"
+        elif shared.get("status") == "authorized":
+            units = shared.get("availableUnits")
+            if isinstance(units, str) and re.fullmatch(r"[0-9]{1,30}", units):
+                row["sharedAvailable"] = f"{units[:-1] or '0'}.{units[-1]}"
+    return row
+
+
+def read_cli_authorizations():
+    state, cli = checked_cli()
+    overview, verified = {}, {}
+    if cli is not None:
+        with ThreadPoolExecutor(max_workers=len(PRODUCTS)) as executor:
+            products = executor.submit(balance_overview, cli)
+            pending = {"paijian": executor.submit(verify_authorization, cli, "paijian")}
+            overview = products.result()
+            for system in PRODUCTS[:-1]:
+                if overview.get(system, {}).get("state") not in PRODUCT_STATES:
+                    pending[system] = executor.submit(verify_authorization, cli, system)
+            verified = {system: future.result() for system, future in pending.items()}
+
+    rows = []
+    for system in PRODUCTS:
+        product = overview.get(system, {})
+        product_state = PRODUCT_STATES.get(product.get("state"), verified.get(system, "unavailable"))
+        rows.append(public_product(system, product, product_state))
+    return {"state": state, "products": rows}

@@ -1,0 +1,104 @@
+.pagination {
+  --pagination-control-height: 34px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e3dfea;
+  border-radius: 10px;
+  background: #fff;
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pagination-summary {
+  color: #676171;
+}
+
+.pagination-summary strong {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.pagination-actions,
+.pagination-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pagination-actions {
+  justify-content: flex-end;
+  gap: 12px;
+  margin-inline-start: auto;
+}
+
+.pagination .select-trigger {
+  min-height: var(--pagination-control-height);
+  font-size: inherit;
+}
+
+.pagination .select-list {
+  inset: auto 0 calc(100% + 5px);
+}
+
+.pagination-pages button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: var(--pagination-control-height);
+  min-height: var(--pagination-control-height);
+  padding-inline: 7px;
+  border: 1px solid #dddbe2;
+  border-radius: 7px;
+  color: #4e4958;
+  white-space: nowrap;
+}
+
+.pagination-pages button:enabled:hover:not([aria-current="page"]) {
+  border-color: var(--color-accent);
+  background: #f4f1f8;
+  color: var(--color-accent);
+}
+
+.pagination-pages button[aria-current="page"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+  font-weight: 650;
+}
+
+.pagination-pages button[aria-current="page"]:focus-visible {
+  outline-color: #fff;
+}
+
+.pagination-pages button:disabled {
+  background: var(--color-paper);
+  color: #96909e;
+}
+
+.pagination-gap {
+  min-width: 16px;
+  color: #676171;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .pagination {
+    padding-inline: 10px;
+  }
+
+  .pagination-actions {
+    justify-content: flex-start;
+    margin-inline-start: 0;
+  }
+
+  .pagination-step span {
+    display: none;
+  }
+}

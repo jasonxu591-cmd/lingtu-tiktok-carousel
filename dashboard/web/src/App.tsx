@@ -5,20 +5,26 @@ import {
   CircleAlert,
   CircleCheck,
   LoaderCircle,
-  RefreshCw,
 } from "lucide-react"
-import { CliStatus } from "./CliStatus"
+import { CliAuthorizations } from "./CliAuthorizations"
+import { CliStatus, refreshCliStatus } from "./CliStatus"
+import { CoverPlanning } from "./CoverPlanning"
+import type { CoverPushTarget } from "./CoverPushDialog"
+import { ImageModelSelect } from "./ImageModelSelect"
 import { Library } from "./Library"
 import { ProductLibrary } from "./ProductLibrary"
-import { PlanningDraftDialog, Progress } from "./Progress"
+import { Progress } from "./Progress"
 import { SeriesDialog } from "./SeriesDialog"
 import { displayTime, type Board } from "./data"
 
-type View = "library" | "progress" | "product-library"
+type View = "library" | "progress" | "cover-planning" | "product-library" | "authorizations"
+
+const defaultView: View = "product-library"
 
 function locationView(): View | null {
   const hash = window.location.hash.slice(1)
-  return hash === "library" || hash === "progress" || hash === "product-library"
+  return hash === "library" || hash === "progress" ||
+    hash === "cover-planning" || hash === "product-library" || hash === "authorizations"
     ? hash : null
 }
 
@@ -29,7 +35,7 @@ async function fetchBoard(url: string): Promise<Board> {
 }
 
 export function App() {
-  const { data: board, error: syncError, isValidating: refreshing, mutate } = useSWR<Board, Error>(
+  const { data: board, error: syncError, mutate } = useSWR<Board, Error>(
     "/api/board",
     fetchBoard,
     {
@@ -39,11 +45,11 @@ export function App() {
       dedupingInterval: 0,
     }
   )
-  const [view, setView] = useState<View | null>(locationView)
+  const [activeView, setView] = useState<View>(() => locationView() ?? defaultView)
+  const [pushTarget, setPushTarget] = useState<CoverPushTarget | null>(null)
   const [product, setProduct] = useState("")
   const [selected, setSelected] = useState<string | null>(null)
   const [showBackToTop, setShowBackToTop] = useState(false)
-
   const [notification, setNotification] = useState<{ id: number; message: string; tone: "success" | "warning" } | null>(null)
 
   const headerRef = useRef<HTMLElement>(null)
@@ -62,18 +68,24 @@ export function App() {
 
   useEffect(() => {
     const change = () => {
-      setView(locationView() ?? "library")
+      const next = locationView() ?? defaultView
+      setView(next)
       setSelected(null)
     }
     window.addEventListener("hashchange", change)
     return () => window.removeEventListener("hashchange", change)
   }, [])
 
+  useEffect(() => {
+    if (!notification) return
+    const timeout = window.setTimeout(() => setNotification(null), 4000)
+    return () => window.clearTimeout(timeout)
+  }, [notification])
+
   const series = useMemo(() => board?.series.filter((item) => item.status !== "trashed") ?? [], [board])
   const delivered = useMemo(() => series.filter((item) => item.status === "delivered"), [series])
   const progress = useMemo(() => series.filter((item) => !item.progressHidden), [series])
   const activeCount = series.length - delivered.length
-  const activeView = view ?? (activeCount > 0 ? "progress" : "library")
   useEffect(() => {
     const threshold = activeView === "progress" || activeView === "library" ? 120 : 320
     const update = () => setShowBackToTop(window.scrollY >= threshold)
@@ -82,24 +94,15 @@ export function App() {
     return () => window.removeEventListener("scroll", update)
   }, [activeView])
 
-  // Choose the initial tab once so it stays stable as series start or finish.
-  useEffect(() => {
-    if (board && view === null) setView(activeView)
-  }, [activeView, board, view])
-
-  useEffect(() => {
-    if (!notification) return
-    const timer = window.setTimeout(() => setNotification(null), 3000)
-    return () => window.clearTimeout(timer)
-  }, [notification])
-
   const selectedSeries = series.find((item) => selected === item.id)
   const selectedSource = selectedSeries && (
     board?.batches.find((batch) => batch.id === selectedSeries.batchId)?.source ||
     board?.batches.find((batch) => batch.seriesIds.includes(selectedSeries.id))?.source
   )
+  const coverPlanning = activeView === "cover-planning"
   const productLibrary = activeView === "product-library"
   const library = activeView === "library"
+  const authorizations = activeView === "authorizations"
   const refresh = () => { void mutate() }
   function notify(message: string, tone: "success" | "warning" = "success") {
     setNotification((previous) => ({ id: (previous?.id ?? 0) + 1, message, tone }))
@@ -112,6 +115,10 @@ export function App() {
       window.location.hash = next
       window.scrollTo(0, 0)
     }
+  }
+  async function savePlanningBatch(next: Board, count: number) {
+    await mutate(next, { revalidate: false })
+    notify(count ? `已将 ${count} 张封面加入待策划` : "所选封面已登记")
   }
   const brand = (
     <>
@@ -127,8 +134,29 @@ export function App() {
     <div className="workbench min-h-svh">
       <header className="site-header" ref={headerRef}>
         <div className="header-inner">
-          <div className="brand">{brand}</div>
+          <button
+            type="button"
+            className="brand"
+            aria-label="灵途复刻，返回产品库"
+            onClick={() => go("product-library")}
+          >
+            {brand}
+          </button>
           <nav className="main-nav" aria-label="工作台导航">
+            <button
+              className="nav-item"
+              aria-current={productLibrary ? "page" : undefined}
+              onClick={() => go("product-library")}
+            >
+              产品库
+            </button>
+            <button
+              className="nav-item"
+              aria-current={coverPlanning ? "page" : undefined}
+              onClick={() => go("cover-planning")}
+            >
+              封面策划
+            </button>
             <button
               className="nav-item"
               aria-current={activeView === "progress" ? "page" : undefined}
@@ -144,32 +172,28 @@ export function App() {
             >
               成品库
             </button>
-            <button
-              className="nav-item"
-              aria-current={productLibrary ? "page" : undefined}
-              onClick={() => go("product-library")}
-            >
-              产品库
-            </button>
           </nav>
           <div className="header-actions">
-            {!productLibrary && (
+            {(library || activeView === "progress") && (
               <div className="sync">
                 <span className={"signal" + (syncError ? " offline" : !board ? " connecting" : "")} />
                 <span className="sync-label">
                   {syncError ? "同步中断" : board ? "已同步 " + displayTime(board.syncedAt) : "正在连接"}
                 </span>
-                <button className="icon-btn" title="立即刷新" aria-label="立即刷新" onClick={refresh}>
-                  <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
-                </button>
               </div>
             )}
-            <CliStatus />
+            <ImageModelSelect onError={(message) => notify(message, "warning")} />
+            <CliStatus active={authorizations} onOpen={() => go("authorizations")} />
           </div>
         </div>
       </header>
-      <main aria-label={productLibrary ? "产品库" : undefined}>
-        {productLibrary ? (
+      <main aria-label={authorizations ? "授权信息" : coverPlanning ? "封面策划" : productLibrary ? "产品库" : undefined}>
+        {authorizations ? (
+          <CliAuthorizations onRefresh={refreshCliStatus} />
+        ) : coverPlanning ? (
+          <CoverPlanning board={board} onSuccess={notify} onEnter={savePlanningBatch}
+            pushTarget={pushTarget} onPushTarget={setPushTarget} />
+        ) : productLibrary ? (
           <ProductLibrary />
         ) : (
           <div className="main-inner">
@@ -232,10 +256,7 @@ export function App() {
           <ArrowUpToLine size={19} aria-hidden="true" />
         </button>
       )}
-      {selectedSeries?.draft ? (
-        <PlanningDraftDialog key={selectedSeries.id} series={selectedSeries} onClose={() => setSelected(null)} />
-      ) : selectedSeries && (
-
+      {selectedSeries && (
         <SeriesDialog key={selectedSeries.id} series={selectedSeries} source={selectedSource}
           onClose={() => setSelected(null)} onBoardChange={(next) => { void mutate(next, { revalidate: false }) }} />
       )}

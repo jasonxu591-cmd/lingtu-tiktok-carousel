@@ -1,0 +1,131 @@
+.cli-status[aria-current="page"] {
+  border-color: #cbbce9;
+  background: #f7f4fb;
+  color: var(--color-accent);
+}
+
+.authorization-page {
+  max-width: 1100px;
+}
+
+.authorization-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-block-end: 20px;
+}
+
+.authorization-heading h1 {
+  font-size: 1.5rem;
+  font-weight: 680;
+}
+
+.authorization-heading button:disabled {
+  color: #756f7e;
+}
+
+.authorization-list {
+  overflow: hidden;
+  border: 1px solid #e5e1e9;
+  border-radius: 12px;
+  background: white;
+}
+
+.authorization-list table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: start;
+  font-size: 0.875rem;
+}
+
+.authorization-list :is(th, td) {
+  padding: 18px clamp(8px, 2vw, 22px);
+  text-align: start;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.authorization-list thead th {
+  padding-block: 12px;
+  background: #f6f4f8;
+  color: #625c6b;
+  font-size: 0.81rem;
+  font-weight: 600;
+}
+
+.authorization-list tbody tr {
+  border-top: 1px solid #eeebf1;
+}
+
+.authorization-list tbody th {
+  font-weight: 650;
+}
+
+.authorization-state {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 3px 7px;
+  background: #f0eef2;
+  color: #625c6b;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.authorization-state[data-state="authorized"] {
+  color: #27644f;
+  background: #e9f5ef;
+}
+
+.authorization-state[data-state="expired"] {
+  color: #90471f;
+  background: #fbeee5;
+}
+
+.authorization-amount {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.authorization-secondary {
+  color: #6f6878;
+  font-size: 0.8rem;
+}
+
+div.authorization-secondary {
+  margin-block-start: 3px;
+}
+
+.authorization-list .authorization-placeholder {
+  padding-block: 40px;
+  color: #6f6878;
+  text-align: center;
+}
+
+.authorization-notice {
+  margin-block-end: 16px;
+  padding: 12px 15px;
+  border: 1px solid #e5e1e9;
+  border-radius: 8px;
+  background: white;
+  color: #625c6b;
+  font-size: 0.875rem;
+}
+
+.authorization-notice summary {
+  cursor: pointer;
+}
+
+.authorization-notice p,
+.authorization-notice pre {
+  margin-block-start: 10px;
+}
+
+.authorization-notice pre {
+  padding: 10px;
+  border-radius: 6px;
+  background: #f6f4f8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

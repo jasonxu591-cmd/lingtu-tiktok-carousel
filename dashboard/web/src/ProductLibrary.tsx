@@ -3,7 +3,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, ImageOff, LoaderCircle, Trash2
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import useSWR from "swr"
-import { ProductDetailDialog } from "./ProductDetailDialog"
+import { CoverDetailDialog } from "./CoverDetailDialog"
 import { Select } from "./Select"
 import "./product-library.css"
 
@@ -361,7 +361,7 @@ function ProductMaterials({ product, results, showRank, onTrash }: {
         </ul>
       </div>
       {trash && (
-        <ProductDetailDialog title="将图片移到废纸篓？" subtitle={product.id} closeLabel="关闭移除确认"
+        <CoverDetailDialog title="将图片移到废纸篓？" subtitle={product.id} closeLabel="关闭移除确认"
           pagePosition={trash.position} busy={trashBusy} onClose={() => setTrash(undefined)}>
           <div className="product-library-description">
             <p>{trash.asset.id} · {trash.asset.title}</p>
@@ -372,10 +372,10 @@ function ProductMaterials({ product, results, showRank, onTrash }: {
                 onClick={() => void confirmTrash()}>{trashBusy ? "正在移除…" : "移到废纸篓"}</button>
             </div>
           </div>
-        </ProductDetailDialog>
+        </CoverDetailDialog>
       )}
       {info && !asset && (
-        <ProductDetailDialog title={info.title} subtitle={product.id} closeLabel={`关闭${info.title}`}
+        <CoverDetailDialog title={info.title} subtitle={product.id} closeLabel={`关闭${info.title}`}
           pagePosition={info.position} onClose={() => setInfo(undefined)}>
           <div className="product-library-description">
             {info.title === "待确认" && (
@@ -420,10 +420,10 @@ function ProductMaterials({ product, results, showRank, onTrash }: {
               )}
             </>}
           </div>
-        </ProductDetailDialog>
+        </CoverDetailDialog>
       )}
       {asset && (
-        <ProductDetailDialog title={`${asset.id} · ${asset.title}`} closeLabel="关闭素材详情"
+        <CoverDetailDialog title={`${asset.id} · ${asset.title}`} closeLabel="关闭素材详情"
           pagePosition={selected?.position}
           onKeyDown={(event) => {
             if (event.altKey || event.ctrlKey || event.metaKey || assetIndex < 0) return
@@ -475,7 +475,7 @@ function ProductMaterials({ product, results, showRank, onTrash }: {
               </div>
             </div>
           </div>
-        </ProductDetailDialog>
+        </CoverDetailDialog>
       )}
     </section>
   )

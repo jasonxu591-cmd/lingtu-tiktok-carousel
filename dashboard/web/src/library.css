@@ -115,10 +115,13 @@
 .sticky-controls > .library-actions {
   margin: 8px 0 0;
 }
+.library-selection-count,
 .library-selection {
-  margin-inline-start: auto;
   color: #6b6572;
   font-size: .84rem;
+}
+.library-selection {
+  margin-inline-start: auto;
 }
 .library-selection .outline-btn {
   padding: 5px 9px;
@@ -129,11 +132,6 @@
 }
 .library-selection button:disabled {
   opacity: .5;
-}
-.library-trash-result {
-  margin-bottom: 12px;
-  color: #645d70;
-  font-size: .84rem;
 }
 .gallery {
   display: grid;
@@ -169,6 +167,9 @@
   background: transparent;
   border-radius: 9px;
 }
+.cover-card:disabled {
+  cursor: default;
+}
 .cover-image {
   position: relative;
   display: grid;
@@ -201,6 +202,24 @@
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
 }
+
+.delivery-label {
+  position: absolute;
+  bottom: 7px;
+  left: 7px;
+  max-width: calc(100% - 74px);
+  overflow: hidden;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f4edff;
+  color: #4f328d;
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .card-info {
   display: flex;
   flex: 1;
@@ -220,7 +239,7 @@
   overflow-wrap: anywhere;
 }
 @media (hover: hover) {
-  .cover-card:hover h2 {
+  .cover-card:enabled:hover h2 {
     color: #6546bd;
   }
 }
@@ -319,7 +338,7 @@
 }
 
 :where(.library) .card-trash,
-.card-select {
+.card-label {
   position: absolute;
   top: 9px;
   display: grid;
@@ -332,61 +351,27 @@
 }
 
 .library .card-trash {
-  right: auto;
-  left: 9px;
+  right: 9px;
   box-shadow: none;
 }
 
-.card-select {
+.card-label {
   right: 9px;
-  color: #fff;
+  color: var(--color-accent);
 }
 
-.card-select:hover {
+.card-label.has-trash {
+  right: 41px;
+}
+
+.card-label:hover {
   border-color: var(--color-accent);
   background: #fff;
-}
-
-.card-select[aria-pressed="true"] {
-  background: #fff;
-}
-
-.card-select svg {
-  opacity: 0;
-}
-
-.card-select[aria-pressed="true"] svg {
-  width: 18px;
-  height: 18px;
-  padding: 2px;
-  border-radius: 3px;
-  background: var(--color-accent);
-  opacity: 1;
 }
 
 .library .cover-card[aria-pressed="true"]:not(:focus-visible) .cover-image {
   outline-width: 1px;
   outline-offset: -1px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .card-select {
-    transition: opacity .12s ease, border-color .12s ease, background-color .12s ease;
-  }
-}
-
-.card-check {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border: 1px solid #aaa1b8;
-  border-radius: 6px;
-  background: #fff;
-  color: #fff;
 }
 
 .cover-card:focus-visible {
@@ -399,23 +384,18 @@
   outline-offset: -2px;
 }
 
-.cover-card[aria-pressed="true"] .card-check {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-}
-
 @media (hover: hover) and (pointer: fine) {
   .card-trash,
-  .card-select {
+  .card-label,
+  .library-card:not(:hover, :focus-within) > .card-selection-button:not([aria-pressed="true"]) {
     opacity: 0;
     pointer-events: none;
   }
 
   .library-card:hover .card-trash,
   .library-card:focus-within .card-trash,
-  .library-card:hover .card-select,
-  .library-card:focus-within .card-select,
-  .card-select[aria-pressed="true"] {
+  .library-card:hover .card-label,
+  .library-card:focus-within .card-label {
     opacity: 1;
     pointer-events: auto;
   }
@@ -426,7 +406,8 @@
   background: #fff1f3;
 }
 
-.trash-dialog {
+.trash-dialog,
+.label-dialog {
   position: fixed;
   inset: 0;
   margin: auto;
@@ -438,27 +419,32 @@
   box-shadow: 0 16px 50px #251d373d;
 }
 
-.trash-dialog::backdrop {
+.trash-dialog::backdrop,
+.label-dialog::backdrop {
   background: #251d3775;
 }
 
-.trash-dialog h2 {
+.trash-dialog h2,
+.label-dialog h2 {
   font-size: 1.1rem;
   font-weight: 650;
 }
 
-.trash-dialog p {
+.trash-dialog p,
+.label-dialog p {
   margin-top: 8px;
   color: #655d6c;
   font-size: .9rem;
   overflow-wrap: anywhere;
 }
 
-.trash-dialog .trash-error {
+.trash-dialog .trash-error,
+.label-dialog .label-error {
   color: #9e3048;
 }
 
-.trash-actions {
+.trash-actions,
+.label-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -475,6 +461,29 @@
   background: #7c283e;
 }
 
-.trash-actions button:disabled {
+.trash-actions button:disabled,
+.label-actions button:disabled {
   opacity: .65;
+}
+
+.label-dialog input {
+  width: 100%;
+  margin-top: 14px;
+  padding: 8px 10px;
+  border: 1px solid #dcd8e3;
+  border-radius: 7px;
+}
+
+.label-remove {
+  margin-right: auto;
+}
+
+.label-save.outline-btn {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+}
+
+.label-save:focus-visible {
+  outline-color: #fff;
 }

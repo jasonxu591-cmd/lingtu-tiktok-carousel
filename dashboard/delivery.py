@@ -1,5 +1,6 @@
 """Finish a reviewed series through its existing local exporter."""
 
+from datetime import datetime, timezone
 from functools import lru_cache
 import sys
 from pathlib import Path
@@ -25,6 +26,7 @@ def export(directory, output, draft, name, day, expected, work):
             if job != expected or Path(job["outputDir"]).resolve() != output:
                 raise ValueError("任务已更新，请刷新后再确认")
             legacy.deliver(root, job, SimpleNamespace(publication_file=draft, name=name, date=day), confirmed=True)
+            job["deliveryCompletedAt"] = datetime.now(timezone.utc).isoformat(timespec="microseconds")
         return
 
     production = v2.Production(directory.parent.parent)

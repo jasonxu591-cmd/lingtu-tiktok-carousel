@@ -1,8 +1,11 @@
-import { Terminal, X } from "lucide-react"
-import { useRef, useState } from "react"
-import useSWR from "swr"
+import { Terminal } from "lucide-react"
+import useSWR, { mutate } from "swr"
 
-const installCommand = "python3 .agents/skills/lingtu-content-inspiration/scripts/setup_cli.py --ensure --capability inspiration --require-command auth status"
+const endpoint = "/api/cli-status"
+
+export function refreshCliStatus() {
+  void mutate(endpoint)
+}
 
 const labels = {
   missing: "未安装",
@@ -15,6 +18,9 @@ const labels = {
 
 type Status = {
   state: keyof typeof labels
+  nickname?: string
+  workspace?: string
+  accountId?: string
 }
 
 async function fetchStatus(url: string): Promise<Status> {
@@ -23,77 +29,41 @@ async function fetchStatus(url: string): Promise<Status> {
   return response.json()
 }
 
-export function CliStatus() {
-  const guide = useRef<HTMLDialogElement>(null)
-  const [copyFeedback, setCopyFeedback] = useState("")
-  const { data, error, isValidating, mutate } = useSWR<Status>("/api/cli-status", fetchStatus, {
+export function CliStatus({ active, onOpen }: { active: boolean; onOpen: () => void }) {
+  const { data, error } = useSWR<Status>(endpoint, fetchStatus, {
     focusThrottleInterval: 15000,
     shouldRetryOnError: false,
   })
   const state = error ? "unavailable" : data?.state
-  const needsSetup = state === "missing" || state === "upgrade_required"
-  const label = state ? labels[state] : "检测中"
-  const action = needsSetup ? "查看安装指引" : "刷新状态"
-
-  async function copyCommand() {
-    try {
-      await navigator.clipboard.writeText(installCommand)
-      setCopyFeedback("已复制")
-    } catch {
-      setCopyFeedback("请选中命令后手动复制")
-    }
-  }
-
+  const signedIn = state === "signed_in"
+  const nickname = signedIn ? data?.nickname : ""
+  const workspace = signedIn ? data?.workspace : ""
+  const account = signedIn && data?.accountId ? `账号 ${data.accountId}` : ""
+  const label = nickname || workspace || account || (state ? labels[state] : "检测中")
+  const description = signedIn
+    ? [labels.signed_in, nickname, workspace && `工作区 ${workspace}`, account].filter(Boolean).join("，")
+    : label
   return (
-    <>
-      <button
-        type="button"
-        className="cli-status"
-        data-state={state}
-        title={`灵途 CLI · ${label} · ${action}`}
-        aria-label={`灵途 CLI，${label}，${action}`}
-        aria-busy={isValidating}
-        aria-haspopup={needsSetup ? "dialog" : undefined}
-        onClick={() => {
-          if (needsSetup) {
-            setCopyFeedback("")
-            guide.current?.showModal()
-          } else if (!isValidating) {
-            void mutate()
-          }
-        }}
-      >
-        <Terminal size={14} aria-hidden="true" />
-        <span>CLI</span>
-        <span className="cli-status-details" aria-live="polite">
-          <span className="cli-status-label">{label}</span>
-          {needsSetup && <span className="cli-status-guide-link">安装指引</span>}
-
-        </span>
-      </button>
-      <dialog ref={guide} className="detail-dialog cli-guide" aria-labelledby="cli-guide-title">
-        <div className="dialog-heading">
-          <h2 id="cli-guide-title">安装或升级灵途 CLI</h2>
-          <button type="button" className="icon-btn close-btn" aria-label="关闭安装指引" onClick={() => guide.current?.close()}>
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
-        <ol className="cli-guide-steps">
-          <li>
-            <p>在终端进入项目根目录。准备好 Python 3.9+ 和 OpenSSL 3+ 后，运行下面的命令。</p>
-            <pre><code>{installCommand}</code></pre>
-            <button type="button" className="outline-btn" onClick={copyCommand}>复制命令</button>
-            <span role="status">{copyFeedback}</span>
-          </li>
-          <li>安装成功后，使用输出中 <code>cli</code> 字段的路径运行 <code>"&lt;CLI 路径&gt;" login --system create</code>，按网页提示完成灵途创作授权。</li>
-        </ol>
-        <div className="cli-guide-footer">
-          <button type="button" className="outline-btn" onClick={() => {
-            guide.current?.close()
-            void mutate()
-          }}>重新检测</button>
-        </div>
-      </dialog>
-    </>
+    <button
+      type="button"
+      className="cli-status"
+      data-state={state}
+      aria-current={active ? "page" : undefined}
+      aria-label={`授权信息，灵途 CLI，${description}`}
+      title={`授权信息 · ${description}`}
+      onClick={onOpen}
+    >
+      <Terminal size={14} aria-hidden="true" />
+      <span>CLI</span>
+      <span className="cli-status-details" aria-live="polite">
+        <span className="cli-status-label">{label}</span>
+        {nickname && workspace && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="cli-status-workspace">{workspace}</span>
+          </>
+        )}
+      </span>
+    </button>
   )
 }

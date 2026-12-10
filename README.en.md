@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.3** · [Download V1.3 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.3/lingtu-tiktok-carousel-V1.3.zip?download=gpt-subscription)
+**Current version V1.4** · [Download V1.4 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.4/lingtu-tiktok-carousel-V1.4.zip)
 
 Give Codex a reference TikTok photo post, your own product photos, and the number of carousels you want. You can create shoppable photo posts in batches for your own TikTok Shop, track generation in the local workbench, choose covers, and approve finished carousels.
 
@@ -31,7 +31,7 @@ To make your own carousel, create a folder for your product under `产品素材/
 
 You can also run `python3 dashboard/start_web.py` from the project folder and open the [local workbench](http://127.0.0.1:47321/). Your product photos and exported files are stored on your computer.
 
-To review ideas before generating any images, ask Codex to draft five carousel outlines. In the workbench, open 生成进度 → 策划中 (Progress → Planning), select the drafts you want, and click 复制给 Agent (Copy for Agent). Paste the instructions into Codex to generate the selected carousels.
+In **封面策划** (Cover planning), select a product and copy the task to Codex. Select covers from the 16 candidates and add them to **待策划** (Ready to plan). Copy the planning instructions from Progress. Once Codex saves the drafts, review or edit them in **待生成** (Ready to generate), then copy the generation instructions.
 
 ## Install the Lingtu CLI
 

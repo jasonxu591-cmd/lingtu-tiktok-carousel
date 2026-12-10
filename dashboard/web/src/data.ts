@@ -1,12 +1,22 @@
 export type PageStatus = "planned" | "generating" | "compose" | "review" | "rework" | "passed" | "failed" | "delivered"
 export type SeriesStatus = "planning" | "generating" | "compose" | "review" | "rework" | "delivered" | "trashed"
-export type ProgressStage = "planning" | "generating" | "review" | "delivered"
+export type ProgressStage = "pending" | "planning" | "planned" | "generating" | "review" | "delivered"
 export interface Page {
   number: number
   status: PageStatus
   image: boolean
+  imageModel?: string
+  imageEdited?: boolean
   feedback?: string
 }
+export type DraftPage = string | { purpose: string; visual: string; copy: string; references: string; patternRole?: string }
+export interface PlanningDraft {
+  theme: string
+  cover: string
+  pages: DraftPage[]
+  pattern?: { id: string; name: string; type: string; reason: string; sequence: string[] }
+}
+
 export interface Series {
   id: string
   batchId: string | null
@@ -19,10 +29,14 @@ export interface Series {
   deliveryBlocker?: string
   reviewToken?: string
   updatedAt: string
+  archivedAt?: string
   pages: Page[]
   attention?: string
   summary?: string
-  draft?: { seriesId: string; theme: string; cover: string; pages: string[] }
+  label?: string
+  draft?: PlanningDraft & { seriesId: string }
+  draftVersion?: string
+  planningInput?: { started?: boolean; seriesId: string; gridId: string; cell: number; idea: string; reference: string; caption?: string }
   publication: boolean
   folder: boolean
   trashable: boolean
@@ -33,6 +47,7 @@ export interface Batch {
   product: string
   source: string
   target: number
+  createdAt?: string
   updatedAt: string
   seriesIds: string[]
 }
@@ -63,6 +78,8 @@ export const seriesLabel: Record<SeriesStatus, string> = {
 }
 
 export const progressLabel: Record<ProgressStage, string> = {
+  pending: "待策划",
+  planned: "待生成",
   planning: "策划中",
   generating: "生成中",
   review: "待确认",
@@ -75,6 +92,11 @@ export function progressStage(series: Series): ProgressStage {
   return series.pages.length && series.pages.every((page) => page.image) ? "review" : "generating"
 }
 export const seriesUrl = (id: string) => "/api/series/" + encodeURIComponent(id)
+export const coverGridUrl = (id: string) => "/api/cover-planning/" + encodeURIComponent(id)
+export const coverCellUrl = (id: string, cell: number, thumbnail = false) =>
+  coverGridUrl(id) + "/cells/" + cell + (thumbnail ? "?thumb=1" : "")
+export const coverPreviewUrl = (id: string, cell: number, thumbnail = false) =>
+  coverCellUrl(id, cell, thumbnail) + (thumbnail ? "&" : "?") + "preview=1"
 export const imageUrl = (series: Series, page: Page, thumbnail = false) =>
   seriesUrl(series.id) +
   "/pages/" +

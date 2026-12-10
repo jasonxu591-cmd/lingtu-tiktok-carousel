@@ -1,12 +1,14 @@
 import { useLayoutEffect, useId, useRef, type KeyboardEventHandler, type ReactNode } from "react"
 import { X } from "lucide-react"
+import "./covers.css"
 
-export function ProductDetailDialog({ title, subtitle, onClose, children, closeLabel = "关闭产品详情", pagePosition, onKeyDown, busy = false }: {
+export function CoverDetailDialog({ title, subtitle, onClose, children, closeLabel = "关闭封面详情", className, pagePosition, onKeyDown, busy = false }: {
   title: string
   subtitle?: string
   onClose: () => void
   children: ReactNode
   closeLabel?: string
+  className?: string
   pagePosition?: { left: number; top: number }
   onKeyDown?: KeyboardEventHandler<HTMLDialogElement>
   busy?: boolean
@@ -41,7 +43,8 @@ export function ProductDetailDialog({ title, subtitle, onClose, children, closeL
   }
 
   return (
-    <dialog className="detail-dialog product-detail-dialog" ref={ref} aria-labelledby={titleId} aria-busy={busy || undefined}
+    <dialog className={["detail-dialog", "inspiration-dialog", className].filter(Boolean).join(" ")}
+      ref={ref} aria-labelledby={titleId} aria-busy={busy || undefined}
       onKeyDown={onKeyDown}
       onCancel={(e) => { e.preventDefault(); dismiss() }}
       onClick={(e) => { if (e.target === e.currentTarget) dismiss() }}>
