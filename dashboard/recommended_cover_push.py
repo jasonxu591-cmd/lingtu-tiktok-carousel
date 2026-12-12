@@ -29,7 +29,7 @@ class NoRedirects(HTTPRedirectHandler):
 def creative_request(action, token, **payload):
     token = token.strip().upper()
     if not re.fullmatch(TOKEN_PATTERN, token):
-        raise HTTPException(400, "请输入 8 位商家推荐码")
+        raise HTTPException(400, "请输入 8 位商家分享码")
     origin = "http://127.0.0.1:3459" if os.environ.get("LINGTU_COVER_PUSH_LOCAL") == "1" else "https://create.ailingtu.cn"
     request = Request(
         origin + "/api/recommended-covers/receive",

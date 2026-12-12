@@ -4,7 +4,7 @@
 
 把一条参考案例和自己的商品照片交给 Codex，告诉它想做几套，就能批量制作适合自家 TikTok 店铺的带货图文。在本地工作台可以管理商品素材、查看生成进度、挑选首图和确认成品。
 
-**当前版本 V1.4** · [下载 V1.4 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.4/lingtu-tiktok-carousel-V1.4.zip) · [飞书使用指南](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
+**当前版本 V1.5** · [下载 V1.5 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.5/lingtu-tiktok-carousel-V1.5.zip) · [飞书使用指南](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
 
 ![公开版工作台导航包含生成进度、成品库和产品库](docs/images/workbench-preview.png)
 
@@ -32,6 +32,8 @@
 在「封面策划」点「新建一组」，选商品并复制任务给 Codex。收到 16 张候选后，勾选喜欢的封面并加入「待策划」。在「生成进度」复制策划指令给 Codex，草案写回后在「待生成」查看、编辑，再复制生成指令。
 
 也可以在项目目录运行 `python3 dashboard/start_web.py`，启动后打开 [本地工作台](http://127.0.0.1:47321/)。商品照片和成品文件保存在本机。
+
+拿到灵途创作的商家分享码后，可以在 Codex 里说「把这个商家分享码对应的产品加到产品库」，并附上分享码。导入后，在「产品库」核对商品文档和参考图，再到「封面策划」选择该商品。
 
 ## 安装灵途 CLI
 

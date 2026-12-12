@@ -16,6 +16,7 @@ from urllib.parse import unquote, urlsplit
 
 
 INDEX = "AI参考图/素材索引.json"
+MERCHANT_DOCUMENT = "来源素材/商家分享/产品文档.md"
 ARCHIVED = {"archived", "superseded", "已归档", "已替换"}
 HIDDEN_MODES = {"archive_only", "仅归档", "仅预览", "选图预览"}
 IMAGE_MEDIA_TYPES = {
@@ -151,6 +152,7 @@ def read_products(root: Path) -> list[dict]:
         try:
             data = read_index(folder)
             catalog = catalog_sections(folder)
+            merchant_document = local_file(folder, MERCHANT_DOCUMENT)
             result.update(
                 assets=[asset_details(folder, row) for row in indexed_assets(data)],
                 routes=[
@@ -161,7 +163,8 @@ def read_products(root: Path) -> list[dict]:
                 ],
                 pending=pending_items(data.get("pending")),
                 confirmed=confirmed_items(data.get("confirmed")),
-                description=catalog.get("确认与待确认", ""),
+                description=(merchant_document.read_bytes().decode("utf-8") if merchant_document
+                             else catalog.get("确认与待确认", "")),
                 reshoot=catalog.get("后续可补拍", ""),
             )
         except (OSError, RuntimeError, ValueError):

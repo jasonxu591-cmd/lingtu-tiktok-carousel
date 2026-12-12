@@ -323,8 +323,6 @@ export function CoverPlanning({ board, onSuccess, onEnter, pushTarget, onPushTar
             }} />
         </label>
         <div className="cover-planning-create-tools">
-          <button type="button" className="outline-btn" aria-haspopup="dialog"
-            onClick={() => setPushCodes([])}>读取商家产品</button>
           <Select label="产品筛选" value={productFilter} disabled={entering !== null || !filterProducts.length}
             options={[{ value: "", label: "全部产品" }, ...filterProducts.map((name) => ({ value: name, label: name }))]}
             onChange={(value) => {
