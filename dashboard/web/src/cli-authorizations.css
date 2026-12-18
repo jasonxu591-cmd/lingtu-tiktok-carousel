@@ -1,6 +1,6 @@
 .cli-status[aria-current="page"] {
-  border-color: #cbbce9;
-  background: #f7f4fb;
+  border-color: var(--accent-200);
+  background: var(--gray-50);
   color: var(--color-accent);
 }
 
@@ -17,18 +17,18 @@
 }
 
 .authorization-heading h1 {
-  font-size: 1.5rem;
-  font-weight: 680;
+  font-size: var(--text-3xl);
+  font-weight: 600;
 }
 
 .authorization-heading button:disabled {
-  color: #756f7e;
+  color: var(--gray-500);
 }
 
 .authorization-list {
   overflow: hidden;
-  border: 1px solid #e5e1e9;
-  border-radius: 12px;
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-lg);
   background: white;
 }
 
@@ -37,7 +37,7 @@
   border-collapse: collapse;
   table-layout: fixed;
   text-align: start;
-  font-size: 0.875rem;
+  font-size: var(--text-base);
 }
 
 .authorization-list :is(th, td) {
@@ -49,48 +49,48 @@
 
 .authorization-list thead th {
   padding-block: 12px;
-  background: #f6f4f8;
-  color: #625c6b;
-  font-size: 0.81rem;
+  background: var(--gray-50);
+  color: var(--gray-600);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
 .authorization-list tbody tr {
-  border-top: 1px solid #eeebf1;
+  border-top: 1px solid var(--gray-100);
 }
 
 .authorization-list tbody th {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .authorization-state {
   display: inline-block;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 3px 7px;
-  background: #f0eef2;
-  color: #625c6b;
-  font-size: 0.78rem;
+  background: var(--gray-100);
+  color: var(--gray-600);
+  font-size: var(--text-sm);
   line-height: 1.35;
 }
 
 .authorization-state[data-state="authorized"] {
-  color: #27644f;
-  background: #e9f5ef;
+  color: var(--green-700);
+  background: var(--green-50);
 }
 
 .authorization-state[data-state="expired"] {
-  color: #90471f;
-  background: #fbeee5;
+  color: var(--orange-600);
+  background: var(--orange-50);
 }
 
 .authorization-amount {
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .authorization-secondary {
-  color: #6f6878;
-  font-size: 0.8rem;
+  color: var(--gray-600);
+  font-size: var(--text-sm);
 }
 
 div.authorization-secondary {
@@ -99,18 +99,18 @@ div.authorization-secondary {
 
 .authorization-list .authorization-placeholder {
   padding-block: 40px;
-  color: #6f6878;
+  color: var(--gray-600);
   text-align: center;
 }
 
 .authorization-notice {
   margin-block-end: 16px;
   padding: 12px 15px;
-  border: 1px solid #e5e1e9;
-  border-radius: 8px;
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-md);
   background: white;
-  color: #625c6b;
-  font-size: 0.875rem;
+  color: var(--gray-600);
+  font-size: var(--text-base);
 }
 
 .authorization-notice summary {
@@ -124,8 +124,8 @@ div.authorization-secondary {
 
 .authorization-notice pre {
   padding: 10px;
-  border-radius: 6px;
-  background: #f6f4f8;
+  border-radius: var(--radius-sm);
+  background: var(--gray-50);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

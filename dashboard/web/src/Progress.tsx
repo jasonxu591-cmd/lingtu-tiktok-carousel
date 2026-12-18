@@ -4,6 +4,7 @@ import { CardSelectionButton } from "./CardSelectionButton"
 import { CoverDetailDialog } from "./CoverDetailDialog"
 import { coverPreviewUrl, imageUrl, productName, progressLabel, progressStage, type Board, type PlanningDraft, type Series } from "./data"
 import { Select } from "./Select"
+import { QuickRemakePromptButton, type GuideView } from "./OnboardingGuide"
 import { PlanningQueue } from "./PlanningQueue"
 import "./select.css"
 import "./progress.css"
@@ -12,7 +13,9 @@ interface Props {
   series: Series[]
   onSelect: (id: string) => void
   onBoardChange: (board: Board) => void
-  onSuccess: (message: string, tone?: "warning") => void
+  onSuccess: (message: string, tone?: "success" | "warning") => void
+  onNavigate: (view: GuideView) => void
+  onOpenGuide: () => void
   initialBatchId?: string
 }
 
@@ -32,7 +35,7 @@ async function updatePlanning(path: string, input: object): Promise<Board> {
 
 const productFilterKey = "lingtu.progress.selectedProducts"
 
-export function Progress({ series, onSelect, onBoardChange, onSuccess, initialBatchId }: Props) {
+export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigate, onOpenGuide, initialBatchId }: Props) {
   const activeSeries = series.filter((item) => progressStage(item) !== "delivered")
   const [filter, setFilter] = useState<ActiveStage>(() => {
     if (initialBatchId) return "pending"
@@ -54,7 +57,6 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, initialBa
   const [trashTarget, setTrashTarget] = useState<Series[]>([])
   const [deleting, setDeleting] = useState(false)
   const [trashError, setTrashError] = useState("")
-  const [trashResult, setTrashResult] = useState("")
   const [manualCopy, setManualCopy] = useState<{ label: string; text: string } | null>(null)
   const products = [...new Set(activeSeries.map((item) => item.product))]
     .sort((a, b) => productName(a).localeCompare(productName(b), "zh-CN") || a.localeCompare(b))
@@ -100,7 +102,6 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, initialBa
   }
 
   function toggleSelected(id: string) {
-    if (!selectedIds) setTrashResult("")
     setSelectedIds((current) => {
       const next = new Set(current)
       if (next.has(id)) next.delete(id)
@@ -118,7 +119,6 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, initialBa
     if (deleting || !trashTarget.length) return
     setDeleting(true)
     setTrashError("")
-    setTrashResult("")
     try {
       const response = await fetch("/api/progress/trash", {
         method: "POST",
@@ -172,9 +172,11 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, initialBa
     const failedIds = Object.keys(failures)
     const removedIds = new Set(items.filter((item) => !Object.hasOwn(failures, item.id)).map((item) => item.id))
     const reasons = [...new Set(Object.values(failures))].join("、")
-    setTrashResult(failedIds.length
-      ? `已移到废纸篓 ${removedIds.size} 套，${failedIds.length} 套未删除（${reasons}）`
-      : `已将 ${removedIds.size} 套图文任务移到废纸篓`)
+    if (failedIds.length) {
+      onSuccess(`已移到废纸篓 ${removedIds.size} 套，${failedIds.length} 套未删除（${reasons}）`, "warning")
+    } else {
+      onSuccess(`已将 ${removedIds.size} 套图文任务移到废纸篓`)
+    }
     setSelectedIds((current) => {
       if (current === selectedIds && !failedIds.length) return null
       return current && new Set([...current].filter((id) => !removedIds.has(id)))
@@ -236,10 +238,11 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, initialBa
           </div>
         )}
       </div>
-      {trashResult && <p className="library-trash-result" role="status">{trashResult}</p>}
       {planningQueue ? (
         <PlanningQueue key={JSON.stringify([filter, activeProducts, filterDate])} series={results} stage={filter}
           initialBatchId={filter === "pending" ? initialBatchId : undefined} deleting={deleting}
+          hasAnyActive={activeSeries.length > 0} hasFilters={hasFilters}
+          onNavigate={onNavigate} onNotify={onSuccess}
           onCopy={(items) => void copyPlanning(items)} onRemove={confirmDelete} />
       ) : results.length ? (
         <div className="progress-list">
@@ -261,7 +264,22 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, initialBa
           <Workflow size={32} />
           <h2>{activeSeries.length && hasFilters ? "暂无符合筛选条件的图文"
             : `暂无${progressLabel[filter]}的图文`}</h2>
-          {!activeSeries.length && <p>在 Codex 中开始新的图文复刻后，可以在这里跟进。</p>}
+          {!activeSeries.length && (
+            <>
+              <p className="empty-hint">
+                在「封面策划」挑好封面加入待策划，或者直接把 TikTok 案例链接发给 Agent 开始复刻，进度会自动同步到这里。
+              </p>
+              <div className="empty-actions">
+                <button type="button" className="onboarding-primary-btn" onClick={() => onNavigate("cover-planning")}>
+                  去封面策划挑图
+                </button>
+                <QuickRemakePromptButton onNotify={onSuccess} />
+                <button type="button" className="outline-btn" onClick={onOpenGuide}>
+                  查看上手指南
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
       {trashTarget.length > 0 && <CoverDetailDialog title="确认删除图文任务？" closeLabel="关闭删除确认"

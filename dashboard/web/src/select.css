@@ -11,11 +11,11 @@
   width: 100%;
   min-height: 38px;
   padding: 0 10px;
-  border: 1px solid #dddbe2;
-  border-radius: 7px;
-  background: #fff;
-  color: #44414a;
-  font-size: .875rem;
+  border: 1px solid var(--gray-300);
+  border-radius: var(--radius-md);
+  background: var(--gray-0);
+  color: var(--gray-700);
+  font-size: var(--text-base);
   text-align: start;
 }
 
@@ -47,10 +47,10 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px;
-  border: 1px solid #dddbe2;
-  border-radius: 9px;
-  background: #fff;
-  box-shadow: 0 6px 20px #25232b24;
+  border: 1px solid var(--gray-300);
+  border-radius: var(--radius-md);
+  background: var(--gray-0);
+  box-shadow: var(--shadow-md);
 }
 
 .select-option {
@@ -60,8 +60,8 @@
   gap: 8px;
   min-height: 32px;
   padding: 5px 7px;
-  border-radius: 5px;
-  font-size: .875rem;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-base);
   overflow-wrap: anywhere;
   cursor: pointer;
 }
@@ -73,5 +73,5 @@
 
 .select-option[data-active="true"],
 .select-option:hover {
-  background: #f0eaf9;
+  background: var(--accent-100);
 }

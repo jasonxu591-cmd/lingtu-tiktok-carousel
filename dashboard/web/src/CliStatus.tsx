@@ -54,15 +54,9 @@ export function CliStatus({ active, onOpen }: { active: boolean; onOpen: () => v
       onClick={onOpen}
     >
       <Terminal size={14} aria-hidden="true" />
-      <span>CLI</span>
+      <span className="cli-status-dot" aria-hidden="true" />
       <span className="cli-status-details" aria-live="polite">
         <span className="cli-status-label">{label}</span>
-        {nickname && workspace && (
-          <>
-            <span aria-hidden="true">·</span>
-            <span className="cli-status-workspace">{workspace}</span>
-          </>
-        )}
       </span>
     </button>
   )

@@ -12,7 +12,7 @@ SETUP = (
     Path(__file__).resolve().parents[1]
     / ".agents/skills/lingtu-content-inspiration/scripts/setup_cli.py"
 )
-PRODUCTS = ("create", "lingtuai", "audio", "link2", "paijian")
+PRODUCTS = ("create", "lingtuai", "audio", "link2")
 PRODUCT_STATES = {
     "verified": "authorized",
     "identity_unavailable": "authorized",
@@ -170,12 +170,12 @@ def read_cli_authorizations():
     overview, verified = {}, {}
     if cli is not None:
         with ThreadPoolExecutor(max_workers=len(PRODUCTS)) as executor:
-            products = executor.submit(balance_overview, cli)
-            pending = {"paijian": executor.submit(verify_authorization, cli, "paijian")}
-            overview = products.result()
-            for system in PRODUCTS[:-1]:
-                if overview.get(system, {}).get("state") not in PRODUCT_STATES:
-                    pending[system] = executor.submit(verify_authorization, cli, system)
+            overview = balance_overview(cli)
+            pending = {
+                system: executor.submit(verify_authorization, cli, system)
+                for system in PRODUCTS
+                if overview.get(system, {}).get("state") not in PRODUCT_STATES
+            }
             verified = {system: future.result() for system, future in pending.items()}
 
     rows = []

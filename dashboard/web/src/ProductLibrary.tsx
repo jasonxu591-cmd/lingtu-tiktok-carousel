@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState } from "react"
-import { ArrowUpRight, ChevronLeft, ChevronRight, ImageOff, LoaderCircle, Trash2 } from "lucide-react"
+import { ArrowUpRight, Camera, ChevronLeft, ChevronRight, CircleAlert, FileText, ImageOff, LoaderCircle, Trash2 } from "lucide-react"
+import type { LucideIcon } from "lucide-react"
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import useSWR from "swr"
 import { CoverDetailDialog } from "./CoverDetailDialog"
-import { Select } from "./Select"
+import { OnboardingCard, type GuideView } from "./OnboardingGuide"
+import type { Board } from "./data"
 import "./product-library.css"
 
 interface Material {
@@ -26,7 +28,6 @@ interface Material {
 interface Product {
   id: string
   assets: Material[]
-  routes: { page: string; color: string; primary: string[]; optional: string[] }[]
   pending: { title: string; detail: string }[]
   confirmed: { title: string; detail: string }[]
   description: string
@@ -35,7 +36,15 @@ interface Product {
 }
 
 type ProductInfoTitle = "产品说明" | "待确认" | "后续可补拍"
-type ProductFilters = { color: string; use: string }
+
+const infoIcons: Record<ProductInfoTitle, LucideIcon> = { 产品说明: FileText, 待确认: CircleAlert, 后续可补拍: Camera }
+
+/** 哈希串或原始文件名不适合作为卡片标题，界面上兜底为「未命名素材」。 */
+function materialTitle(title: string) {
+  const raw = title.trim()
+  if (!raw || /^[0-9a-f]{12,}/i.test(raw) || /\.(jpe?g|png|webp|heic|gif)$/i.test(raw)) return "未命名素材"
+  return raw
+}
 
 async function fetchProducts(url: string): Promise<{ products: Product[] }> {
   const response = await fetch(url, { cache: "no-store" })
@@ -50,44 +59,23 @@ function imageUrl(product: string, asset: string, options: { thumb?: boolean; so
   return "/api/product-library/image?" + params
 }
 
-function filterOptions(all: string, values: string[]) {
-  return [{ value: "", label: all }, ...Array.from(new Set(values.filter(Boolean)), (value) => ({ value, label: value }))]
-}
-
-function findMaterials(product: Product, color: string, use: string) {
-  const primary = new Set<string>()
-  const optional = new Set<string>()
-  const byId = new Map(product.assets.map((asset) => [asset.id, asset]))
-  for (const route of product.routes) {
-    if (use && route.page !== use) continue
-    const accepts = (id: string) => !color || route.color === color || byId.get(id)?.color === color
-    route.primary.filter(accepts).forEach((id) => primary.add(id))
-    route.optional.filter(accepts).forEach((id) => optional.add(id))
-  }
-  return product.assets.flatMap((asset) => {
-    const rank = primary.has(asset.id) ? 0 : optional.has(asset.id) ? 1 : 2
-    if (rank === 2 && ((color && asset.color !== color) || (use && !asset.uses.includes(use)))) return []
-    return [{ asset, rank }]
-  }).sort((a, b) => use ? a.rank - b.rank : 0)
-}
-
 function productHeadingId(product: Product) {
   return `product-materials-${product.id}`
 }
 
-export function ProductLibrary() {
+export function ProductLibrary({ board, onNotify, onNavigate }: {
+  board?: Board
+  onNotify: (message: string, tone?: "success" | "warning") => void
+  onNavigate: (view: GuideView) => void
+}) {
   const { data, error, mutate } = useSWR<{ products: Product[] }>(
     "/api/product-library", fetchProducts
   )
-  const [filters, setFilters] = useState<Record<string, ProductFilters>>({})
   const [currentHeading, setCurrentHeading] = useState("")
-  const [trashMessage, setTrashMessage] = useState("")
   const products = data?.products ?? []
-  const hasProducts = products.length > 0
   const controlsRef = useRef<HTMLDivElement>(null)
   const jumpNavRef = useRef<HTMLElement>(null)
   const jumpScroll = useRef<number | null>(null)
-  const filterHeading = useRef("")
 
   function jumpToProduct(product: Product) {
     const heading = document.getElementById(productHeadingId(product))
@@ -115,7 +103,7 @@ export function ProductLibrary() {
         ? { ...product, assets: product.assets.filter((item) => item.id !== asset.id) }
         : product),
     })
-    setTrashMessage(`已将 ${asset.id} ${asset.title} 移到废纸篓`)
+    onNotify(`已将 ${asset.id} ${asset.title} 移到废纸篓`)
   }
 
   useLayoutEffect(() => {
@@ -155,15 +143,6 @@ export function ProductLibrary() {
       syncCurrentHeading()
     }
     update()
-    if (filterHeading.current) {
-      const heading = document.getElementById(filterHeading.current)
-      filterHeading.current = ""
-      if (heading) {
-        heading.scrollIntoView({ behavior: "instant" })
-        jumpScroll.current = window.scrollY
-        setCurrentHeading(heading.id)
-      }
-    }
     const observer = new ResizeObserver(update)
     observer.observe(controls, { box: "border-box" })
     window.addEventListener("scroll", schedule, { passive: true })
@@ -175,7 +154,7 @@ export function ProductLibrary() {
       if (frame !== null) window.cancelAnimationFrame(frame)
       library.style.removeProperty("--product-controls-height")
     }
-  }, [data, filters])
+  }, [data])
   useLayoutEffect(() => {
     const nav = jumpNavRef.current
     const active = nav?.querySelector('button[aria-current="location"]')
@@ -189,93 +168,55 @@ export function ProductLibrary() {
       nav.scrollLeft += button.right - strip.right + 4
     }
   }, [currentHeading])
-  const groups = products.map((product) => {
-    const available = { ...product, assets: product.assets.filter((item) => item.available) }
-    const colors = filterOptions("全部色款", [
-      ...product.routes.map((route) => route.color), ...available.assets.map((item) => item.color),
-    ])
-    const uses = filterOptions("全部用途", [
-      ...product.routes.map((route) => route.page), ...available.assets.flatMap((item) => item.uses),
-    ])
-    const saved = filters[product.id]
-    const savedColor = saved?.color ?? ""
-    const color = savedColor && findMaterials(available, savedColor, "").length ? savedColor : ""
-    const useOptions = uses.filter(({ value }) => !value || findMaterials(available, color, value).length > 0)
-    const use = useOptions.find(({ value }) => value === saved?.use)?.value ?? ""
-    const colorOptions = colors.filter(({ value }) => !value || findMaterials(available, value, use).length > 0)
-    return { product, colorOptions, useOptions, color, use, results: findMaterials(product, color, use) }
-  })
-  const scope = groups.find(({ product }) => productHeadingId(product) === currentHeading) ?? groups[0]
-
-  function applyFilters(next: ProductFilters) {
-    if (!scope) return
-    filterHeading.current = productHeadingId(scope.product)
-    setFilters((current) => ({
-      ...current,
-      [scope.product.id]: next,
-    }))
-  }
 
   return (
     <div className="main-inner product-library">
-      <span className="sr-only" role="status">{trashMessage}</span>
+      {products.length > 0 && (
+        <div className="sticky-controls product-library-controls" ref={controlsRef}>
+          <nav className="product-library-jump" aria-label="跳转到产品" ref={jumpNavRef}>
+            {products.map((product) => (
+              <button key={product.id} type="button"
+                aria-current={currentHeading === productHeadingId(product) ? "location" : undefined}
+                onClick={() => jumpToProduct(product)}>{product.id}</button>
+            ))}
+          </nav>
+        </div>
+      )}
       {error && <div className="alert" role="alert">产品库暂时无法读取，请刷新页面重试。</div>}
       {!data && !error && <div className="empty"><LoaderCircle className="animate-spin" size={24} />正在读取产品素材</div>}
-      {data && products.length === 0 && <div className="empty">还没有可浏览的产品素材。</div>}
-      {hasProducts && (
-        <>
-          <div className="sticky-controls product-library-controls" ref={controlsRef}>
-            {groups.length > 0 && (
-              <nav className="product-library-jump" aria-label="跳转到产品" ref={jumpNavRef}>
-                {groups.map(({ product }) => (
-                  <button key={product.id} type="button"
-                    aria-current={currentHeading === productHeadingId(product) ? "location" : undefined}
-                    onClick={() => jumpToProduct(product)}>{product.id}</button>
-                ))}
-              </nav>
-            )}
-            {scope && (
-              <div key={scope.product.id} className="product-library-filters" role="group" aria-label="素材筛选">
-                <Select label="色款" value={scope.color} options={scope.colorOptions}
-                  onChange={(color) => applyFilters({ color, use: scope.use })} />
-                <Select label="用途" value={scope.use} options={scope.useOptions}
-                  onChange={(use) => applyFilters({ color: scope.color, use })} />
-                <button type="button" className="product-library-clear-filters" disabled={!scope.color && !scope.use}
-                  onClick={() => applyFilters({ color: "", use: "" })}>清除筛选</button>
-              </div>
-            )}
-          </div>
-          <div className="product-library-groups">
-            {groups.map(({ product, results, use }) => (
-              <ProductMaterials key={product.id} product={product} results={results} showRank={Boolean(use)}
-                onTrash={(item) => sendToTrash(product.id, item)} />
-            ))}
-          </div>
-        </>
+      {data && products.length === 0 && (
+        <OnboardingCard board={board} onNavigate={onNavigate} onNotify={onNotify} />
+      )}
+      {products.length > 0 && (
+        <div className="product-library-groups">
+          {products.map((product) => (
+            <ProductMaterials key={product.id} product={product}
+              onTrash={(item) => sendToTrash(product.id, item)} />
+          ))}
+        </div>
       )}
     </div>
   )
 }
 
-function ProductMaterials({ product, results, showRank, onTrash }: {
+function ProductMaterials({ product, onTrash }: {
   product: Product
-  results: ReturnType<typeof findMaterials>
-  showRank: boolean
   onTrash: (item: Material) => Promise<void>
 }) {
+  const { assets } = product
   const [selected, setSelected] = useState<{ id: string; position: { left: number; top: number } } | null>(null)
   const [info, setInfo] = useState<{ title: ProductInfoTitle; position: { left: number; top: number } }>()
   const [trash, setTrash] = useState<{ asset: Material; position: { left: number; top: number } }>()
   const [trashBusy, setTrashBusy] = useState(false)
   const [trashError, setTrashError] = useState("")
-  const asset = product.assets.find((item) => item.id === selected?.id)
-  const assetIndex = results.findIndex((item) => item.asset.id === selected?.id)
+  const assetIndex = assets.findIndex((item) => item.id === selected?.id)
+  const asset = assets[assetIndex]
   const reshoot = /^(暂无|无)[。.]?$/.test(product.reshoot.trim()) ? "" : product.reshoot
-  const specs = product.assets.filter((item) => item.uses.some((purpose) => /尺寸|规格|尺码|测量/.test(purpose)))
+  const specs = assets.filter((item) => item.uses.some((purpose) => /尺寸|规格|尺码|测量/.test(purpose)))
   const hasDescription = Boolean(product.confirmed.length || product.description || specs.length)
-  const infoEntries: { title: ProductInfoTitle; available: boolean }[] = [
+  const infoEntries: { title: ProductInfoTitle; available: boolean; count?: number }[] = [
     { title: "产品说明", available: hasDescription },
-    { title: "待确认", available: product.pending.length > 0 },
+    { title: "待确认", available: product.pending.length > 0, count: product.pending.length },
     { title: "后续可补拍", available: Boolean(reshoot) },
   ]
   const visibleInfoEntries = infoEntries.filter((entry) => entry.available)
@@ -287,9 +228,9 @@ function ProductMaterials({ product, results, showRank, onTrash }: {
   function moveAsset(direction: -1 | 1) {
     setSelected((current) => {
       if (!current) return current
-      const index = results.findIndex(({ asset: item }) => item.id === current.id)
-      const next = results[index + direction]
-      return index >= 0 && next ? { ...current, id: next.asset.id } : current
+      const index = assets.findIndex((item) => item.id === current.id)
+      const next = assets[index + direction]
+      return index >= 0 && next ? { ...current, id: next.id } : current
     })
   }
 
@@ -312,26 +253,31 @@ function ProductMaterials({ product, results, showRank, onTrash }: {
       <header className="product-library-group-header">
         <div className="product-library-title">
           <h2 id={productHeadingId(product)} tabIndex={-1}>{product.id}</h2>
-          <span className="product-library-count" role="status">{results.length} 张素材</span>
+          <span className="product-library-count" role="status">{assets.length} 张素材</span>
         </div>
         {visibleInfoEntries.length > 0 && (
           <aside className="product-library-notes" aria-label="产品资料">
-            {visibleInfoEntries.map(({ title }) => (
-              <button key={title} type="button" aria-haspopup="dialog"
-                onClick={() => setInfo({ title, position: { left: window.scrollX, top: window.scrollY } })}>
-                {title}
-              </button>
-            ))}
+            {visibleInfoEntries.map(({ title, count }) => {
+              const Icon = infoIcons[title]
+              return (
+                <button key={title} type="button" aria-haspopup="dialog" data-kind={title === "待确认" ? "warning" : undefined}
+                  onClick={() => setInfo({ title, position: { left: window.scrollX, top: window.scrollY } })}>
+                  <Icon size={14} aria-hidden="true" />
+                  {title}
+                  {count ? <span className="product-library-note-count">{count}</span> : null}
+                </button>
+              )
+            })}
           </aside>
         )}
       </header>
       <div className="product-library-results">
         {product.issue && <div className="alert" role="alert">{product.issue}。</div>}
-        {!product.issue && results.length === 0 && (
-          <div className="empty">{product.assets.length ? "没有符合当前筛选的图片。" : "该产品还没有已登记的参考图。"}</div>
+        {!product.issue && assets.length === 0 && (
+          <div className="empty">该产品还没有已登记的参考图。</div>
         )}
         <ul className="product-material-grid">
-          {results.map(({ asset: item, rank }) => (
+          {assets.map((item) => (
             <li key={item.id}>
               <button className="product-material" type="button" onClick={() => openAsset(item.id)}
                 aria-label={`查看 ${item.id} ${item.title}`}>
@@ -342,8 +288,7 @@ function ProductMaterials({ product, results, showRank, onTrash }: {
                 </div>
                 <div className="product-material-label">
                   <span className="product-material-id">{item.id}</span>
-                  <span className="product-material-title" title={item.title}>{item.title}</span>
-                  {showRank && rank < 2 && <span className={`product-material-rank rank-${rank}`}>{rank === 0 ? "首选" : "备选"}</span>}
+                  <span className="product-material-title" title={item.title}>{materialTitle(item.title)}</span>
                 </div>
                 {(item.color || item.view) && <p>{[item.color, item.view].filter(Boolean).join(" · ")}</p>}
               </button>
@@ -446,7 +391,7 @@ function ProductMaterials({ product, results, showRank, onTrash }: {
                 : <div className="empty">素材文件暂缺</div>}
               {assetIndex >= 0 && (
                 <button type="button" className="outline-btn product-image-arrow" title="下一张" aria-label="下一张"
-                  aria-disabled={assetIndex === results.length - 1} onClick={() => moveAsset(1)}>
+                  aria-disabled={assetIndex === assets.length - 1} onClick={() => moveAsset(1)}>
                   <ChevronRight size={20} aria-hidden="true" />
                 </button>
               )}
@@ -455,7 +400,7 @@ function ProductMaterials({ product, results, showRank, onTrash }: {
               <p className="product-image-product">所属产品 · {product.id}</p>
               <p className="product-image-meta">
                 <span>{[asset.mode, asset.color, asset.view, asset.dimensions?.join(" × ")].filter(Boolean).join(" · ")}</span>
-                {assetIndex >= 0 && <span role="status">{assetIndex + 1} / {results.length}</span>}
+                {assetIndex >= 0 && <span role="status">{assetIndex + 1} / {assets.length}</span>}
               </p>
               {asset.uses.length > 0 && <p>用途　{asset.uses.join("、")}</p>}
               {[asset.note, ...asset.features, ...asset.limitations].filter(Boolean).map((note, i) => <p key={i}>{note}</p>)}

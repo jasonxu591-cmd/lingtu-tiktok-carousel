@@ -6,25 +6,35 @@ import {
   CircleCheck,
   LoaderCircle,
 } from "lucide-react"
+import { AutoPublishing } from "./AutoPublishing"
+import { AutoPublishSubmit } from "./AutoPublishSubmit"
 import { CliAuthorizations } from "./CliAuthorizations"
 import { CliStatus, refreshCliStatus } from "./CliStatus"
 import { CoverPlanning } from "./CoverPlanning"
-import type { CoverPushTarget } from "./CoverPushDialog"
 import { ImageModelSelect } from "./ImageModelSelect"
 import { Library } from "./Library"
+import { GuideButton, OnboardingDialog, type GuideView } from "./OnboardingGuide"
 import { ProductLibrary } from "./ProductLibrary"
 import { Progress } from "./Progress"
 import { SeriesDialog } from "./SeriesDialog"
-import { displayTime, type Board } from "./data"
+import { type Board } from "./data"
 
-type View = "library" | "progress" | "cover-planning" | "product-library" | "authorizations"
+type View =
+  | "library"
+  | "progress"
+  | "cover-planning"
+  | "product-library"
+  | "authorizations"
+  | "auto-publishing"
+  | "auto-publish-submit"
 
 const defaultView: View = "product-library"
 
 function locationView(): View | null {
   const hash = window.location.hash.slice(1)
   return hash === "library" || hash === "progress" ||
-    hash === "cover-planning" || hash === "product-library" || hash === "authorizations"
+    hash === "cover-planning" || hash === "product-library" || hash === "authorizations" ||
+    hash === "auto-publishing" || hash === "auto-publish-submit"
     ? hash : null
 }
 
@@ -46,10 +56,12 @@ export function App() {
     }
   )
   const [activeView, setView] = useState<View>(() => locationView() ?? defaultView)
-  const [pushTarget, setPushTarget] = useState<CoverPushTarget | null>(null)
+  const [publishSelection, setPublishSelection] = useState<string[]>([])
+  const [autoPublishingTab, setAutoPublishingTab] = useState<"accounts" | "records">("accounts")
   const [product, setProduct] = useState("")
   const [selected, setSelected] = useState<string | null>(null)
   const [showBackToTop, setShowBackToTop] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
   const [notification, setNotification] = useState<{ id: number; message: string; tone: "success" | "warning" } | null>(null)
 
   const headerRef = useRef<HTMLElement>(null)
@@ -103,6 +115,8 @@ export function App() {
   const productLibrary = activeView === "product-library"
   const library = activeView === "library"
   const authorizations = activeView === "authorizations"
+  const autoPublishing = activeView === "auto-publishing"
+  const autoPublishSubmit = activeView === "auto-publish-submit"
   const refresh = () => { void mutate() }
   function notify(message: string, tone: "success" | "warning" = "success") {
     setNotification((previous) => ({ id: (previous?.id ?? 0) + 1, message, tone }))
@@ -123,10 +137,7 @@ export function App() {
   const brand = (
     <>
       <img src="/painter.png" alt="" width="42" height="42" />
-      <span className="brand-name">
-        灵途复刻
-        <span className="brand-badge">图文</span>
-      </span>
+      <span className="brand-name">灵途图文工作台</span>
     </>
   )
 
@@ -137,7 +148,7 @@ export function App() {
           <button
             type="button"
             className="brand"
-            aria-label="灵途复刻，返回产品库"
+            aria-label="灵途图文工作台，返回产品库"
             onClick={() => go("product-library")}
           >
             {brand}
@@ -172,29 +183,65 @@ export function App() {
             >
               成品库
             </button>
+            <button
+              className="nav-item"
+              aria-current={autoPublishing || autoPublishSubmit ? "page" : undefined}
+              onClick={() => {
+                setAutoPublishingTab("accounts")
+                go("auto-publishing")
+              }}
+            >
+              自动发布
+            </button>
           </nav>
           <div className="header-actions">
-            {(library || activeView === "progress") && (
-              <div className="sync">
-                <span className={"signal" + (syncError ? " offline" : !board ? " connecting" : "")} />
-                <span className="sync-label">
-                  {syncError ? "同步中断" : board ? "已同步 " + displayTime(board.syncedAt) : "正在连接"}
-                </span>
+            {(library || activeView === "progress") && syncError && (
+              <div className="sync" role="status" title="同步中断">
+                <span className="signal offline" />
+                <span className="sync-label">同步中断</span>
               </div>
             )}
             <ImageModelSelect onError={(message) => notify(message, "warning")} />
             <CliStatus active={authorizations} onOpen={() => go("authorizations")} />
+            <GuideButton onOpen={() => setGuideOpen(true)} />
           </div>
         </div>
       </header>
-      <main aria-label={authorizations ? "授权信息" : coverPlanning ? "封面策划" : productLibrary ? "产品库" : undefined}>
+      <main aria-label={
+        authorizations ? "授权信息"
+          : autoPublishing || autoPublishSubmit ? "自动发布"
+          : coverPlanning ? "封面策划"
+          : productLibrary ? "产品库"
+          : undefined
+      }>
         {authorizations ? (
           <CliAuthorizations onRefresh={refreshCliStatus} />
+        ) : autoPublishing ? (
+          <AutoPublishing
+            initialTab={autoPublishingTab}
+            onOpenAuthorizations={() => go("authorizations")}
+            onOpenLibrary={() => go("library", "")}
+            onNotify={notify}
+          />
+        ) : autoPublishSubmit ? (
+          <AutoPublishSubmit
+            seriesIds={publishSelection}
+            onBack={() => go("library")}
+            onOpenSettings={() => {
+              setAutoPublishingTab("accounts")
+              go("auto-publishing")
+            }}
+            onOpenRecords={() => {
+              setAutoPublishingTab("records")
+              go("auto-publishing")
+            }}
+            onSubmitted={() => setPublishSelection([])}
+          />
         ) : coverPlanning ? (
           <CoverPlanning board={board} onSuccess={notify} onEnter={savePlanningBatch}
-            pushTarget={pushTarget} onPushTarget={setPushTarget} />
+            onNavigate={(view: GuideView) => go(view)} />
         ) : productLibrary ? (
-          <ProductLibrary />
+          <ProductLibrary board={board} onNotify={notify} onNavigate={(view: GuideView) => go(view)} />
         ) : (
           <div className="main-inner">
             {syncError && (
@@ -222,11 +269,18 @@ export function App() {
                   product={product}
                   onProduct={setProduct}
                   onSelect={setSelected}
+                  onPublish={(ids) => {
+                    setPublishSelection(ids)
+                    go("auto-publish-submit")
+                  }}
                   onNotify={notify}
+                  onNavigate={(view: GuideView) => go(view)}
                   onBoardChange={(next) => { void mutate(next, { revalidate: false }) }}
                 />
               ) : (
                 <Progress series={progress} onSelect={setSelected} onSuccess={notify}
+                  onNavigate={(view: GuideView) => go(view)}
+                  onOpenGuide={() => setGuideOpen(true)}
                   onBoardChange={(next) => { void mutate(next, { revalidate: false }) }} />
               ))}
           </div>
@@ -259,6 +313,14 @@ export function App() {
       {selectedSeries && (
         <SeriesDialog key={selectedSeries.id} series={selectedSeries} source={selectedSource}
           onClose={() => setSelected(null)} onBoardChange={(next) => { void mutate(next, { revalidate: false }) }} />
+      )}
+      {guideOpen && (
+        <OnboardingDialog
+          board={board}
+          onNavigate={(view) => go(view)}
+          onNotify={notify}
+          onClose={() => setGuideOpen(false)}
+        />
       )}
     </div>
   )

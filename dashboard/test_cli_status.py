@@ -16,7 +16,7 @@ class CliStatusTest(unittest.TestCase):
     @patch("cli_status.verify_authorization", return_value="authorized")
     @patch("cli_status.cli_data")
     @patch("cli_status.checked_cli", return_value=("ready", "/example/lingtu"))
-    def test_authorizations_include_unconfigured_products_and_only_public_balance_fields(self, check, cli_data, paijian):
+    def test_authorizations_include_unconfigured_products_and_only_public_balance_fields(self, check, cli_data, verify):
         cli_data.return_value = {"products": [
             {"system": "create", "state": "verified", "account_name": "创作账号", "workspace_name": "团队",
              "balance_state": "ready", "available": "0.0", "frozen": "2.5", "billing_source": "internal"},
@@ -35,5 +35,5 @@ class CliStatusTest(unittest.TestCase):
             {"system": "audio", "state": "unauthorized"},
             {"system": "link2", "state": "authorized", "balanceState": "ready",
              "available": "0", "unit": "积分", "sharedAvailable": "0.5"},
-            {"system": "paijian", "state": "authorized", "balanceState": "unavailable"},
         ])
+        verify.assert_not_called()

@@ -30,9 +30,9 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from auto_publishing import AutoPublishingService, PublishingError
 from cli_status import read_cli_authorizations, read_cli_status
 import cover_planning
-import recommended_cover_push
 from track import normalize_draft
 from image_models import ImageModelCatalog, model_settings, save_model, selected_model
 from indexer import Index, ReviewConflict
@@ -100,18 +100,37 @@ class CoverPlanningEntry(CoverPlanningRequest, CoverPlanningCells):
 
 
 
-class CoverPushCode(BaseModel):
-    token: str = Field(pattern=recommended_cover_push.TOKEN_PATTERN)
+class AutoPublishingAccountInput(BaseModel):
+    creatorId: str = Field(min_length=1, max_length=64)
+    authSource: Literal["TIKTOK_SHOP_CREATOR", "TIKTOK_BUSINESS_ACCOUNT_API"]
+    timeZone: str = Field(min_length=1, max_length=100)
 
 
-class CoverPushReference(CoverPushCode):
-    imageId: str = Field(min_length=1, max_length=191)
+class AutoPublishingPreviewInput(BaseModel):
+    seriesIds: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(min_length=1, max_length=50)
 
 
-class CoverPushSend(CoverPushCode):
-    organizationName: str = Field(min_length=1, max_length=100)
-    productName: str = Field(min_length=1, max_length=200)
-    codes: list[Annotated[str, Field(pattern=r"^FM-[0-9]{6,18}$")]] = Field(min_length=1, max_length=recommended_cover_push.MAX_COVERS)
+class AutoPublishingMusicInput(BaseModel):
+    id: str = Field(min_length=1, max_length=128)
+    title: str = Field(default="", max_length=500)
+    author: str = Field(default="", max_length=500)
+    duration: str = Field(default="", max_length=32)
+
+
+class AutoPublishingTaskInput(BaseModel):
+    seriesId: str = Field(min_length=1, max_length=64)
+    caption: str = Field(min_length=1, max_length=4000)
+    productId: str = Field(min_length=1, max_length=128)
+    productTitle: str = Field(default="", max_length=30)
+    isAiGenerated: bool = True
+    music: Optional[AutoPublishingMusicInput] = None
+    scheduledAt: Optional[str] = None
+
+
+class AutoPublishingSubmitInput(BaseModel):
+    accountId: str = Field(min_length=1, max_length=64)
+    requestId: str = Field(min_length=1, max_length=64)
+    tasks: list[AutoPublishingTaskInput] = Field(min_length=1, max_length=50)
 
 
 def render_thumbnail(source: Path, cache: Path) -> Path:
@@ -184,6 +203,7 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     cache = root / ".dashboard" / "thumbs"
     product_writer = Lock()
     image_model_catalog = ImageModelCatalog()
+    auto_publishing = AutoPublishingService(root)
     log = logging.getLogger("uvicorn.error")
 
     async def refresh():
@@ -194,6 +214,14 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
             except Exception:
                 log.exception("看板本轮同步失败，将在下次同步时重试")
 
+    async def publish_worker():
+        while True:
+            await asyncio.sleep(5)
+            try:
+                await asyncio.to_thread(auto_publishing.tick)
+            except Exception:
+                log.exception("自动发布轮询失败，将在下次重试")
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await asyncio.to_thread(index.sync)
@@ -202,6 +230,7 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
         except (OSError, sqlite3.Error):
             log.exception("暂时无法补录既有封面编号")
         worker = asyncio.create_task(refresh())
+        publisher = asyncio.create_task(publish_worker())
         if open_url:
             # Uvicorn starts accepting connections immediately after startup.
             asyncio.get_running_loop().call_later(0.3, open_browser, open_url)
@@ -209,8 +238,11 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
             yield
         finally:
             worker.cancel()
+            publisher.cancel()
             with suppress(asyncio.CancelledError):
                 await worker
+            with suppress(asyncio.CancelledError):
+                await publisher
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -249,27 +281,6 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
             return JSONResponse({"groups": cover_planning.pending_groups(root)}, headers={"Cache-Control": "no-store"})
         except (OSError, sqlite3.Error):
             raise HTTPException(503, "暂时无法读取封面策划") from None
-
-    def check_cover_push_origin(request: Request):
-        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
-            raise HTTPException(403, "请从本机工作台操作")
-
-    @app.post("/api/cover-planning/push/verify")
-    def verify_cover_push(entry: CoverPushCode, request: Request):
-        check_cover_push_origin(request)
-        target = recommended_cover_push.creative_request("verify", entry.token)
-        return JSONResponse(target, headers={"Cache-Control": "private, no-store"})
-
-    @app.post("/api/cover-planning/push/reference")
-    def cover_push_reference(entry: CoverPushReference, request: Request):
-        check_cover_push_origin(request)
-        return recommended_cover_push.creative_request("reference", entry.token, imageId=entry.imageId)
-
-    @app.post("/api/cover-planning/push/send")
-    def push_covers(entry: CoverPushSend, request: Request):
-        check_cover_push_origin(request)
-        return recommended_cover_push.send_covers(root, entry.token, entry.organizationName,
-                                                  entry.productName, entry.codes)
 
     @app.get("/api/cover-planning/{grid_id}")
     def cover_grid(grid_id: str, candidates: bool = False):
@@ -451,6 +462,142 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     @app.get("/api/cli-authorizations")
     def cli_authorizations():
         return JSONResponse(read_cli_authorizations(), headers={"Cache-Control": "no-store"})
+
+    def check_publishing_origin(request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请在本机工作台操作自动发布")
+
+    @app.get("/api/auto-publishing/accounts")
+    def auto_publishing_accounts():
+        try:
+            return JSONResponse(auto_publishing.list_settings(), headers={"Cache-Control": "no-store"})
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法读取发布帐号") from None
+
+    @app.get("/api/auto-publishing/accounts/photo-permissions")
+    def auto_publishing_photo_permissions():
+        try:
+            return JSONResponse(auto_publishing.photo_permissions(), headers={"Cache-Control": "no-store"})
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法检查图文权限") from None
+
+    @app.get("/api/auto-publishing/remote-accounts")
+    def auto_publishing_remote_accounts(shop_photo_only: bool = False):
+        try:
+            return JSONResponse(
+                auto_publishing.list_remote_accounts(shop_photo_only=shop_photo_only),
+                headers={"Cache-Control": "no-store"},
+            )
+        except PublishingError as error:
+            raise HTTPException(error.status_code, error.message) from None
+
+    @app.post("/api/auto-publishing/accounts")
+    def add_auto_publishing_account(entry: AutoPublishingAccountInput, request: Request):
+        check_publishing_origin(request)
+        try:
+            return auto_publishing.save_account(
+                creator_id=entry.creatorId,
+                auth_source=entry.authSource,
+                time_zone=entry.timeZone,
+            )
+        except PublishingError as error:
+            raise HTTPException(error.status_code, error.message) from None
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法保存发布帐号") from None
+
+    @app.patch("/api/auto-publishing/accounts/{account_id}")
+    def edit_auto_publishing_account(account_id: str, entry: AutoPublishingAccountInput, request: Request):
+        check_publishing_origin(request)
+        try:
+            return auto_publishing.save_account(
+                creator_id=entry.creatorId,
+                auth_source=entry.authSource,
+                time_zone=entry.timeZone,
+                account_id=account_id,
+            )
+        except PublishingError as error:
+            raise HTTPException(error.status_code, error.message) from None
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法保存发布帐号") from None
+
+    @app.delete("/api/auto-publishing/accounts/{account_id}")
+    def delete_auto_publishing_account(account_id: str, request: Request):
+        check_publishing_origin(request)
+        try:
+            return auto_publishing.delete_account(account_id)
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法移除发布帐号") from None
+
+    @app.post("/api/auto-publishing/preview")
+    def preview_auto_publishing(entry: AutoPublishingPreviewInput, request: Request):
+        check_publishing_origin(request)
+        try:
+            return JSONResponse(
+                auto_publishing.preview(index, entry.seriesIds),
+                headers={"Cache-Control": "no-store"},
+            )
+        except PublishingError as error:
+            raise HTTPException(error.status_code, error.message) from None
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法读取待发布成品") from None
+
+    @app.get("/api/auto-publishing/music")
+    def search_auto_publishing_music(
+        accountId: str = Query(..., min_length=1, max_length=64),
+        keyword: str = Query(..., min_length=1, max_length=100),
+        pageToken: Optional[str] = Query(default=None, max_length=2048),
+        searchId: Optional[str] = Query(default=None, max_length=2048),
+    ):
+        try:
+            return JSONResponse(
+                auto_publishing.search_music(
+                    accountId,
+                    keyword,
+                    page_token=pageToken,
+                    search_id=searchId,
+                ),
+                headers={"Cache-Control": "no-store"},
+            )
+        except PublishingError as error:
+            raise HTTPException(error.status_code, error.message) from None
+
+    @app.post("/api/auto-publishing/submit")
+    async def submit_auto_publishing(entry: AutoPublishingSubmitInput, request: Request):
+        check_publishing_origin(request)
+        try:
+            result = await run_in_threadpool(auto_publishing.submit, index, entry.model_dump())
+        except PublishingError as error:
+            raise HTTPException(error.status_code, error.message) from None
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法提交发布任务") from None
+        asyncio.create_task(asyncio.to_thread(auto_publishing.tick))
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/auto-publishing/records")
+    def auto_publishing_records(
+        page: int = Query(default=1, ge=1),
+        pageSize: int = Query(default=20, ge=1, le=100),
+    ):
+        try:
+            return JSONResponse(
+                auto_publishing.list_records(page=page, page_size=pageSize),
+                headers={"Cache-Control": "no-store"},
+            )
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法读取发布记录") from None
+
+    @app.post("/api/auto-publishing/records/{record_id}/reconcile")
+    def reconcile_auto_publishing_record(record_id: str, request: Request):
+        check_publishing_origin(request)
+        try:
+            return JSONResponse(
+                auto_publishing.reconcile(record_id),
+                headers={"Cache-Control": "no-store"},
+            )
+        except PublishingError as error:
+            raise HTTPException(error.status_code, error.message) from None
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法核对发布记录") from None
 
     @app.post("/api/series/{series_id}/review")
     def review_series(series_id: str, review: SeriesReview, request: Request):

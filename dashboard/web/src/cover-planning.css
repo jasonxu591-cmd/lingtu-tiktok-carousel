@@ -31,10 +31,30 @@
   font-weight: 600;
 }
 
+.cover-planning-dialog .cover-planning-product .select-list {
+  position: static;
+  margin-block-start: 5px;
+}
+
+@supports (position-area: bottom) and (width: anchor-size(width)) {
+  .cover-planning-dialog .cover-planning-product .select-trigger {
+    anchor-name: --cover-planning-product;
+  }
+
+  .cover-planning-dialog .cover-planning-product .select-list {
+    position: fixed;
+    position-anchor: --cover-planning-product;
+    position-area: bottom;
+    inset: auto;
+    width: anchor-size(width);
+    max-height: min(280px, 45dvh, calc(100% - 10px));
+  }
+}
+
 .cover-planning-form-note,
 .cover-planning-optional {
-  color: #6b6572;
-  font-size: .875rem;
+  color: var(--gray-600);
+  font-size: var(--text-base);
   font-weight: 400;
 }
 
@@ -51,14 +71,14 @@
 
 .cover-planning-templates .outline-btn {
   padding: 4px 8px;
-  font-size: .8125rem;
+  font-size: var(--text-sm);
 }
 
 .cover-planning-idea textarea {
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid #dddbe2;
-  border-radius: 7px;
+  border: 1px solid var(--gray-300);
+  border-radius: var(--radius-md);
   background: white;
   font-weight: 400;
   resize: vertical;
@@ -101,14 +121,20 @@
   width: clamp(140px, 15vw, 230px);
 }
 
+.cover-planning-create-tools .soft-accent-btn,
 .cover-planning-create-tools .cover-planning-enter {
   flex: none;
   white-space: nowrap;
 }
 
+.cover-planning-create-tools .soft-accent-btn {
+  min-height: 38px;
+  padding-inline: 14px;
+}
+
 .cover-planning-selection > [role="status"] {
-  color: #6b6572;
-  font-size: .84rem;
+  color: var(--gray-600);
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
@@ -140,22 +166,37 @@
 
 .cover-planning-cell {
   overflow: hidden;
-  border: 1px solid #e0dde6;
-  border-radius: 8px;
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-md);
   background: white;
 }
 
 .cover-planning-cell[data-selected="true"] {
   border-color: var(--color-accent);
-  background: #f1ecfa;
+  background: var(--accent-100);
 }
 
 .cover-planning-card-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
   padding: 8px 10px;
   color: var(--color-ink);
-  font-size: .875rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.cover-planning-card-meta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gray-500);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .cover-planning-card-product {
@@ -164,8 +205,9 @@
 
 .cover-planning-card-image {
   position: relative;
-  aspect-ratio: 9 / 16;
-  background: #f4f1f6;
+  aspect-ratio: var(--media-ratio);
+  overflow: hidden;
+  background: var(--gray-100);
 }
 
 .cover-planning-photo {
@@ -183,7 +225,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   object-position: center;
 }
 
@@ -210,8 +252,8 @@
   content: "";
   width: 24px;
   height: 24px;
-  border-radius: 5px;
-  border: 1px solid #e0dde6;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--gray-200);
   background: white;
 }
 
@@ -233,57 +275,14 @@
 }
 
 .icon-btn.cover-planning-delete:hover {
-  color: #96334a;
+  color: var(--red-700);
 }
 
 .cover-planning-delete:hover::before {
-  background: #fceff0;
+  background: var(--red-50);
 }
 
 .cover-planning-create-tools {
   flex-wrap: wrap;
   justify-content: flex-end;
-}
-
-.cover-planning-push-field,
-.cover-planning-push-details {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.cover-planning-push-field input,
-.cover-planning-push-details textarea {
-  width: 100%;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid #dddbe2;
-  border-radius: 7px;
-  background: white;
-}
-
-.cover-planning-push-details dl {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 12px;
-}
-
-.cover-planning-push-details dd {
-  margin: 0;
-  font-weight: 600;
-}
-
-.cover-planning-push-details details > :not(summary) {
-  margin-top: 8px;
-}
-
-.cover-planning-push-details summary {
-  cursor: pointer;
-}
-
-.cover-planning-push-details figure img {
-  max-height: 280px;
-  max-width: 100%;
-  object-fit: contain;
 }

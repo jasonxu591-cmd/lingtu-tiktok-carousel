@@ -2,9 +2,9 @@
 
 [English](README.en.md)
 
-把一条参考案例和自己的商品照片交给 Codex，告诉它想做几套，就能批量制作适合自家 TikTok 店铺的带货图文。在本地工作台可以管理商品素材、查看生成进度、挑选首图和确认成品。
+把一条参考案例和自己的商品照片交给 Codex、WorkBuddy 或 Antigravity 等 Agent，告诉它想做几套，就能批量制作适合自家 TikTok 店铺的带货图文。在本地工作台可以管理商品素材、查看生成进度、挑选首图、确认成品，并支持将成品一键自动发布或定时排期到 TikTok 账号。
 
-**当前版本 V1.5** · [下载 V1.5 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.5/lingtu-tiktok-carousel-V1.5.zip) · [飞书使用指南](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
+**当前版本 V1.6** · [下载 V1.6 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.6/lingtu-tiktok-carousel-V1.6.zip) · [飞书使用指南](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
 
 ![公开版工作台导航包含生成进度、成品库和产品库](docs/images/workbench-preview.png)
 
@@ -24,10 +24,19 @@
 
 ## 快速开始
 
-1. 下载项目，用 Codex 打开项目文件夹。请准备 Python 3.9+。在 macOS 上运行本地工作台还需要 Node.js 22.12+ 和 npm。
+1. 下载项目，用 Codex 打开项目文件夹。请准备 Python 3.9+。运行本地工作台还需要 Node.js 22.12+ 和 npm。
 2. 把商品照片放到 `产品素材/商品名/`，再告诉 Codex「参考这条案例，给美国 TikTok 店铺做 3 套英文图文，商品照片在 `产品素材/商品名/`」，并附上案例链接。
 3. 首次使用时，按 Codex 的提示安装灵途 CLI、登录自己的灵途账号，并选择有权限的创作工作区。
-4. 在 Codex 里说「打开工作台」。首图生成后先挑选要用的版本，整套完成后点「确认交付」。每套成品包含按顺序编号的 JPG 和一份 `发布计划.md`，默认保存在 `交付内容/商品名/日期/`。
+4. 双击下方对应系统的启动文件，或在 Codex 里说「打开工作台」。首图生成后先挑选要用的版本，整套完成后点「确认交付」。每套成品包含按顺序编号的 JPG 和一份 `发布计划.md`，默认保存在 `交付内容/商品名/日期/`。
+
+### 双击打开工作台
+
+完整解压项目，安装 Python 3.9+、Node.js 22.12+ 和 npm 后，在项目根目录双击对应文件。请将启动文件留在原处。
+
+- macOS 用 `启动灵途图文复刻.command`
+- Windows 用 `启动灵途图文复刻.cmd`
+
+首次启动需要联网安装依赖。工作台就绪后会自动打开默认浏览器。以后双击可再次打开同一工作台，查看进度和成品无需启动 Codex，也不消耗 Codex 额度。
 
 在「封面策划」点「新建一组」，选商品并复制任务给 Codex。收到 16 张候选后，勾选喜欢的封面并加入「待策划」。在「生成进度」复制策划指令给 Codex，草案写回后在「待生成」查看、编辑，再复制生成指令。
 

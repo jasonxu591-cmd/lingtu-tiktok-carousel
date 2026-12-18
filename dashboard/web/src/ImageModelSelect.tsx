@@ -48,7 +48,6 @@ export function ImageModelSelect({ onError }: { onError: (message: string) => vo
 
   return (
     <div className="header-model" title={unavailable ? "暂无可选模型，请检查 CLI 授权" : `生图模型 · ${selectedLabel}`}>
-      <span className="header-model-label" aria-hidden="true">生图模型</span>
       <Select label={`生图模型，${selectedLabel}`} selectedLabel={saving ? "切换中…" : selectedLabel}
         value={data?.model ?? ""} options={data?.options ?? []} disabled={saving || Boolean(unavailable)}
         onChange={(model) => void changeModel(model)} />

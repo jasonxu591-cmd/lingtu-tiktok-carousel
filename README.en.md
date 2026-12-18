@@ -2,9 +2,9 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.5** · [Download V1.5 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.5/lingtu-tiktok-carousel-V1.5.zip) · [Feishu guide (Chinese)](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
+**Current version V1.6** · [Download V1.6 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.6/lingtu-tiktok-carousel-V1.6.zip) · [Feishu guide (Chinese)](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
 
-Give Codex a reference TikTok photo post, your own product photos, and the number of carousels you want. You can create shoppable photo posts in batches for your own TikTok Shop, track generation in the local workbench, choose covers, and approve finished carousels.
+Give Codex, WorkBuddy, Antigravity, or another coding agent a reference TikTok photo post, your own product photos, and the number of carousels you want. You can create shoppable photo posts in batches for your own TikTok Shop, track generation in the local workbench, choose covers, approve finished carousels, and schedule or auto-publish them to TikTok accounts.
 
 ![The public workbench showing generation progress, the finished carousel library, and the product library](docs/images/workbench-preview.png)
 
@@ -24,10 +24,14 @@ To make your own carousel, create a folder for your product under `产品素材/
 
 ## Quick start
 
-1. Download the project and open its folder in Codex. You’ll need Python 3.9 or later. On macOS, the local workbench also requires Node.js 22.12 or later and npm.
+1. Download the project and open its folder in Codex. You’ll need Python 3.9 or later. The local workbench also requires Node.js 22.12 or later and npm.
 2. Put your product photos in `产品素材/<product-name>/`. Paste the reference link into Codex and say, for example, “Use this post as a reference to make three English photo carousels for my US TikTok Shop. My product photos are in `产品素材/<product-name>/`.”
 3. On first use, follow Codex’s prompts to install the Lingtu CLI, sign in with your Lingtu account, and select a creation workspace you have access to.
 4. Ask Codex to open the workbench. Choose a cover once the options are ready. When the whole carousel is complete, select **确认交付** (Confirm delivery). Each set includes sequentially numbered JPGs and a posting plan (`发布计划.md`). By default, exports are saved under `交付内容/<product-name>/<date>/`.
+
+### Open the workbench without Codex
+
+After extracting the entire project and installing the prerequisites above, double-click `启动灵途图文复刻.command` on macOS or `启动灵途图文复刻.cmd` on Windows. Keep the launcher in the project folder. The first launch needs an internet connection to install dependencies. Your default browser opens when the workbench is ready. Opening it again reuses the running service. Checking progress and browsing completed work uses no Codex quota.
 
 You can also run `python3 dashboard/start_web.py` from the project folder and open the [local workbench](http://127.0.0.1:47321/). Your product photos and exported files are stored on your computer.
 

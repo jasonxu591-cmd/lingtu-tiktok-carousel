@@ -26,6 +26,7 @@ const venv = join(root, ".dashboard", "venv", windows ? "Scripts/python.exe" : "
 const python = existsSync(venv) ? venv : windows ? "python" : "python3"
 const api = spawn(python, [join(root, "dashboard", "server.py"), "--api-only", "--port", "0"], {
   cwd: root,
+  env: process.env,
   stdio: ["ignore", "pipe", "inherit"],
   windowsHide: true,
 })

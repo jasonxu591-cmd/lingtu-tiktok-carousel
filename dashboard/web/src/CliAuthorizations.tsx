@@ -7,7 +7,6 @@ const products = {
   lingtuai: "灵途 AI",
   audio: "声音大师",
   link2: "灵途 AI 导航",
-  paijian: "灵途拍剪",
 }
 
 const authorizationLabels = {

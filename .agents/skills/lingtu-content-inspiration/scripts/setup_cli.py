@@ -282,8 +282,18 @@ SKILL_ALIASES = {
 }
 
 
+def agent_skill_dirs():
+    home = Path.home()
+    return {
+        "codex": home / ".codex" / "skills",
+        "workbuddy": home / ".workbuddy" / "skills",
+        "antigravity": home / ".gemini" / "config" / "skills",
+        "claude": home / ".claude" / "skills",
+    }
+
+
 def install_skill(cli, agent="none", directory=None, selected=None):
-    choices = {name: Path.home() / ("." + name) / "skills" for name in ("codex", "workbuddy", "claude")}
+    choices = agent_skill_dirs()
     if agent == "none" and not directory:
         return {"state": "skipped", "skills": [], "changed": False}
     if directory:
@@ -314,7 +324,7 @@ def install_skill(cli, agent="none", directory=None, selected=None):
 
 
 def _install_skill(cli, agent="auto", directory=None, name="lingtu-content-inspiration"):
-    choices = {"workbuddy": Path.home() / ".workbuddy" / "skills", "codex": Path.home() / ".codex" / "skills", "claude": Path.home() / ".claude" / "skills"}
+    choices = agent_skill_dirs()
     if agent == "none" and not directory:
         return {"state": "skipped"}
     if directory:
@@ -533,10 +543,10 @@ def uninstall_release(args):
         skill = None
         skills = []
         if args.skills_directory or args.agent != "none":
-            choices = {"codex": ".codex", "workbuddy": ".workbuddy", "claude": ".claude"}
+            choices = agent_skill_dirs()
             if not args.skills_directory and args.agent not in choices:
                 raise LifecycleError("validation", "卸载 Skill 需明确指定宿主")
-            parent = Path(args.skills_directory).expanduser().absolute() if args.skills_directory else Path.home() / choices[args.agent] / "skills"
+            parent = Path(args.skills_directory).expanduser().absolute() if args.skills_directory else choices[args.agent]
             for name in SKILL_ALIASES.values():
                 candidate = parent / name
                 if parent.is_symlink() or candidate.is_symlink():
@@ -615,7 +625,7 @@ def main():
     mode.add_argument("--ensure", action="store_true", help="reuse a compatible CLI, otherwise install a signed release once")
     parser.add_argument("--capability", help="required capability, for example inspiration")
     parser.add_argument("--require-command", nargs="+", help="required CLI command path, for example inspiration search")
-    parser.add_argument("--agent", choices=["auto", "workbuddy", "codex", "claude", "none"], default="none", help="同步对应 Agent 已安装的业务 Skill，新增技能请用 --skill")
+    parser.add_argument("--agent", choices=["auto", "workbuddy", "codex", "antigravity", "claude", "none"], default="none", help="同步对应 Agent 已安装的业务 Skill，新增技能请用 --skill")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--skill", action="append", choices=list(SKILL_ALIASES) + list(SKILL_ALIASES.values()), help="按需安装，可重复指定")
     selection.add_argument("--all-skills", action="store_true", help="明确安装全部业务技能")

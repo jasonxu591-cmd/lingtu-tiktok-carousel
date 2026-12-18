@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BookImage, ImageOff, Layers2, Search, Tag, Trash2 } from "lucide-react"
+import { BookImage, ImageOff, Layers2, Search, Send, Tag, Trash2 } from "lucide-react"
 import { CardSelectionButton } from "./CardSelectionButton"
 import { imageUrl, productName, seriesUrl, type Board, type Series } from "./data"
+import type { GuideView } from "./OnboardingGuide"
 import { Select } from "./Select"
 import "./library.css"
 
@@ -13,10 +14,12 @@ interface Props {
   product: string
   onProduct: (value: string) => void
   onSelect: (id: string) => void
+  onPublish: (seriesIds: string[]) => void
   onNotify: (message: string, tone?: "success" | "warning") => void
+  onNavigate: (view: GuideView) => void
   onBoardChange: (board: Board) => void
 }
-export function Library({ series, products, product, onProduct, onSelect, onNotify, onBoardChange }: Props) {
+export function Library({ series, products, product, onProduct, onSelect, onPublish, onNotify, onNavigate, onBoardChange }: Props) {
   const [query, setQuery] = useState("")
   const [date, setDate] = useState("")
   const [limit, setLimit] = useState(pageSize)
@@ -179,6 +182,11 @@ export function Library({ series, products, product, onProduct, onSelect, onNoti
             )}
             {selecting && (
               <div className="library-selection">
+                <button type="button" className="ap-primary-btn" disabled={copying}
+                  onClick={() => onPublish(selected.map((item) => item.id))}>
+                  <Send size={14} aria-hidden="true" />
+                  自动发布
+                </button>
                 <button type="button" className="outline-btn" disabled={copying}
                   title="复制所选成品的完整路径，每套一行" onClick={() => void copySelected()}>
                   {copying ? "正在复制…" : "复制"}
@@ -199,7 +207,21 @@ export function Library({ series, products, product, onProduct, onSelect, onNoti
         <div className="empty">
           <BookImage size={32} />
           <h2>{changed ? "没有匹配的图文" : "暂无已交付图文"}</h2>
-          <p>{changed ? "试试其他关键词、产品或日期。" : "完成交付后，成品封面会显示在这里。"}</p>
+          <p className="empty-hint">
+            {changed
+              ? "试试其他关键词、产品或日期。"
+              : "生成并验收通过的图文会自动归档到这里，支持批量复制路径或一键自动发布到 TikTok。"}
+          </p>
+          {!changed && (
+            <div className="empty-actions">
+              <button type="button" className="onboarding-primary-btn" onClick={() => onNavigate("progress")}>
+                查看生成进度
+              </button>
+              <button type="button" className="outline-btn" onClick={() => onNavigate("cover-planning")}>
+                去封面策划
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="gallery">

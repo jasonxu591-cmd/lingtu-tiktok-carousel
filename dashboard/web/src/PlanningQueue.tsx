@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Check, ImageIcon, Square, Trash2, Workflow } from "lucide-react"
 import { coverPreviewUrl, productName, progressLabel, type Series } from "./data"
+import { QuickRemakePromptButton, type GuideView } from "./OnboardingGuide"
 import "./planning-queue.css"
 
 interface Props {
@@ -8,11 +9,15 @@ interface Props {
   stage: "pending" | "planning"
   initialBatchId?: string
   deleting: boolean
+  hasAnyActive?: boolean
+  hasFilters?: boolean
+  onNavigate?: (view: GuideView) => void
+  onNotify?: (message: string, tone?: "success" | "warning") => void
   onCopy: (items: Series[]) => void
   onRemove: (items: Series[]) => void
 }
 
-export function PlanningQueue({ series, stage, initialBatchId, deleting, onCopy, onRemove }: Props) {
+export function PlanningQueue({ series, stage, initialBatchId, deleting, hasAnyActive, hasFilters, onNavigate, onNotify, onCopy, onRemove }: Props) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(
     initialBatchId ? series.filter((item) => item.batchId === initialBatchId).map((item) => item.id) : [],
   ))
@@ -34,7 +39,22 @@ export function PlanningQueue({ series, stage, initialBatchId, deleting, onCopy,
     return (
       <div className="empty">
         <Workflow size={32} aria-hidden="true" />
-        <h2>暂无{status}的封面</h2>
+        <h2>{hasAnyActive && hasFilters ? "暂无符合筛选条件的封面" : `暂无${status}的封面`}</h2>
+        {!hasAnyActive && (
+          <>
+            <p className="empty-hint">
+              先在「封面策划」生成并勾选喜欢的封面「加入待策划」，再回到这里复制策划指令交给 Agent；也可以直接用 TikTok 链接开始复刻。
+            </p>
+            <div className="empty-actions">
+              {onNavigate && (
+                <button type="button" className="onboarding-primary-btn" onClick={() => onNavigate("cover-planning")}>
+                  去封面策划挑图
+                </button>
+              )}
+              {onNotify && <QuickRemakePromptButton onNotify={onNotify} />}
+            </div>
+          </>
+        )}
       </div>
     )
   }

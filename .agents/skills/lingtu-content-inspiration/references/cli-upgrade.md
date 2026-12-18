@@ -14,7 +14,7 @@ python3 <本Skill实际安装目录>/scripts/setup_cli.py --check --capability i
 
 `ready` 和 `upgrade_required` 均继续显式升级；`missing` 按首次安装准备，升级前版本记为“未安装”；`check_failed` 先诊断，不覆盖异常程序。当前程序位于非默认目录时，使用检查返回路径的父目录，不能另装到默认路径后误报原程序已升级。符号链接或多个安装位置不明确时先定位用户当前使用的安装，不能盲目覆盖或修改 PATH。
 
-确定当前宿主的业务 Skill 安装根目录：优先本次已确认的宿主/安装位置或当前实际加载的已安装 Skill 的父目录；例如 Codex 的 ~/.codex/skills、WorkBuddy 的 ~/.workbuddy/skills、Claude 的 ~/.claude/skills。不能把开发源码目录或临时导出目录当作宿主安装目录。仅在无法确定且存在多个候选时询问宿主或位置，不重复询问已授权的升级。
+确定当前宿主的业务 Skill 安装根目录：优先本次已确认的宿主/安装位置或当前实际加载的已安装 Skill 的父目录；例如 Codex 的 ~/.codex/skills、WorkBuddy 的 ~/.workbuddy/skills、Antigravity（反重力）的 ~/.gemini/config/skills、Claude 的 ~/.claude/skills。不能把开发源码目录或临时导出目录当作宿主安装目录。仅在无法确定且存在多个候选时询问宿主或位置，不重复询问已授权的升级。
 
 ## 优先使用 CLI 升级命令
 
@@ -22,8 +22,9 @@ python3 <本Skill实际安装目录>/scripts/setup_cli.py --check --capability i
 
 ```sh
 lingtu update --skills-directory <已确认的当前宿主Skills根目录绝对路径> --json
-# 已明确使用标准 Codex 安装目录时也可用：
+# 已明确使用标准宿主安装目录时也可用（Antigravity 使用上方的 --skills-directory ~/.gemini/config/skills）：
 lingtu update --agent codex --json
+# 或 lingtu update --agent workbuddy --json
 ```
 
 `update` 默认只更新当前 CLI，因此升级请求包含 Skill 同步时要显式指定宿主或目录。`update --check` 只查新版，不能代替用户明确要求的升级。同版会同步选定 Skill，本机版本较新时保留本机版本，不降级；网络/验签错误停止，不退回其他源。退出码为零且 data.skill.state=ready 后，再核对 data.version 与 CLI/Skill 实际状态。

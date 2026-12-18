@@ -6,7 +6,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #fff;
+  background: var(--gray-0);
 }
 
 .inspiration-content {
@@ -21,12 +21,12 @@
   width: 100%;
   min-height: 9rem;
   resize: vertical;
-  border: 1px solid #ded9e4;
-  border-radius: 8px;
+  border: 1px solid var(--gray-300);
+  border-radius: var(--radius-md);
   padding: 8px 10px;
-  background: #f9f7fb;
-  color: #2b2731;
-  font-size: 0.9rem;
+  background: var(--gray-25);
+  color: var(--gray-900);
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 1.55;
 }

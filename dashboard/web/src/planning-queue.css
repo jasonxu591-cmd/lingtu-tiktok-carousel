@@ -8,8 +8,8 @@
 }
 
 .planning-queue-toolbar > [role="status"] {
-  color: #6b6572;
-  font-size: .84rem;
+  color: var(--gray-600);
+  font-size: var(--text-sm);
 }
 
 .planning-queue-actions {
@@ -26,14 +26,14 @@
   width: 24px;
   height: 24px;
   place-items: center;
-  border: 1px solid #e0dde6;
-  border-radius: 5px;
-  background: #fff;
-  color: #6e6877;
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-sm);
+  background: var(--gray-0);
+  color: var(--gray-600);
 }
 
 .planning-queue-card[data-selected="true"] .planning-queue-check {
   border-color: var(--color-accent);
   background: var(--color-accent);
-  color: #fff;
+  color: var(--gray-0);
 }

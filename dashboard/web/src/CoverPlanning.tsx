@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react"
-import { Copy, Plus, Search, Send, Trash2 } from "lucide-react"
+import { Copy, Plus, Search, Trash2 } from "lucide-react"
 import { CardSelectionButton } from "./CardSelectionButton"
 import useSWR, { useSWRConfig } from "swr"
 import { CoverDetailDialog } from "./CoverDetailDialog"
-import { CoverPushDialog, type CoverPushTarget } from "./CoverPushDialog"
+import type { GuideView } from "./OnboardingGuide"
 import { Select } from "./Select"
 import { coverPreviewUrl, coverGridUrl, type Board } from "./data"
 import "./cover-planning.css"
@@ -80,12 +80,11 @@ async function copyTask(task: Promise<string>) {
   await navigator.clipboard.writeText(await task)
 }
 
-export function CoverPlanning({ board, onSuccess, onEnter, pushTarget, onPushTarget }: {
-  pushTarget: CoverPushTarget | null
-  onPushTarget: (target: CoverPushTarget | null) => void
+export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
   board?: Board
-  onSuccess: (message: string) => void
+  onSuccess: (message: string, tone?: "success" | "warning") => void
   onEnter: (board: Board, count: number) => Promise<void>
+  onNavigate: (view: GuideView) => void
 }) {
   const [groups, setGroups] = useState(restoreGroups)
   const [query, setQuery] = useState("")
@@ -105,13 +104,11 @@ export function CoverPlanning({ board, onSuccess, onEnter, pushTarget, onPushTar
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState("")
   const { mutate: mutateGrid } = useSWRConfig()
-  const [pushCodes, setPushCodes] = useState<string[] | null>(null)
   const [manualCopy, setManualCopy] = useState("")
   const [manualPrompt, setManualPrompt] = useState("")
   const [entering, setEntering] = useState<string | null>(null)
-  const [enterError, setEnterError] = useState("")
   const [choosingGroup, setChoosingGroup] = useState(false)
-  const { data: products, error: productError, mutate: retryProducts } = useSWR(draft ? "/api/local-products" : null, async (url) =>
+  const { data: products, error: productError, mutate: retryProducts } = useSWR("/api/local-products", async (url) =>
     readResponse<{ products: string[] }>(await fetch(url), "暂时无法读取产品素材"))
   const { data: storedGroups } = useSWR("/api/cover-planning", async (url) =>
     readResponse<{ groups: PlanningGroup[] }>(await fetch(url, { cache: "no-store" }), "暂时无法读取封面策划"))
@@ -243,7 +240,6 @@ export function CoverPlanning({ board, onSuccess, onEnter, pushTarget, onPushTar
   async function enter(group: PlanningGroup, cells: number[]) {
     setChoosingGroup(false)
     setEntering(group.id)
-    setEnterError("")
     try {
       const response = await fetch(coverGridUrl(group.id) + "/enter", {
         method: "POST",
@@ -262,7 +258,7 @@ export function CoverPlanning({ board, onSuccess, onEnter, pushTarget, onPushTar
         return remaining.size ? remaining : null
       })
     } catch (cause) {
-      setEnterError(cause instanceof Error ? cause.message : "暂时无法登记策划")
+      onSuccess(cause instanceof Error ? cause.message : "暂时无法登记策划", "warning")
     } finally {
       setEntering(null)
     }
@@ -292,7 +288,7 @@ export function CoverPlanning({ board, onSuccess, onEnter, pushTarget, onPushTar
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ product: group.product, idea: group.idea }),
     }).then((response) => readResponse<{ taskFile: string }>(response, "暂时无法保存封面任务"))
-      .then(({ taskFile }) => `请用项目内的「封面合集」技能处理「${group.product}」的封面任务。\n任务文件：${taskFile}`)
+      .then(({ taskFile }) => `请使用本项目的 .agents/skills/lingtu-cover-grid/SKILL.md（「封面合集」技能），处理「${group.product}」的封面任务。\n任务文件：${taskFile}`)
     const copied = copyTask(task).then(() => true, () => false)
     try {
       const text = await task
@@ -329,11 +325,11 @@ export function CoverPlanning({ board, onSuccess, onEnter, pushTarget, onPushTar
               setProductFilter(value)
               setSelection(null)
             }} />
-          <button type="button" className="outline-btn cover-planning-enter" aria-haspopup="dialog"
+          <button type="button" className="soft-accent-btn" aria-haspopup="dialog"
             disabled={saving} onClick={() => {
               setSaveError("")
               setDraft({ id: crypto.randomUUID().replaceAll("-", ""), product: productFilter, idea: "" })
-            }}><Plus size={16} aria-hidden="true" /> 新建一组</button>
+            }}><Plus size={15} aria-hidden="true" /> 新建一组</button>
         </div>
       </div>
       {selected.length > 0 && (
@@ -347,10 +343,6 @@ export function CoverPlanning({ board, onSuccess, onEnter, pushTarget, onPushTar
                 else if (planningGroups[0]) void enter(planningGroups[0].group, planningGroups[0].items.map(({ cell }) => cell))
               }}>{entering ? "正在登记…" : "加入待策划"}</button>
             <button type="button" className="outline-btn" disabled={entering !== null || !selected.length}
-              aria-haspopup="dialog" onClick={() => setPushCodes(selected.map(cover => cover.code))}>
-              <Send size={14} aria-hidden="true" /> 批量推送
-            </button>
-            <button type="button" className="outline-btn" disabled={entering !== null || !selected.length}
               onClick={() => void copyCovers(selected)}>复制</button>
             <button type="button" className="outline-btn selection-trash" disabled={entering !== null || !selected.length}
               onClick={() => confirmDelete(selected)}>删除</button>
@@ -358,27 +350,55 @@ export function CoverPlanning({ board, onSuccess, onEnter, pushTarget, onPushTar
           </div>
         </div>
       )}
-      {enterError && <p className="alert" role="alert">{enterError}</p>}
     </header>
     {pendingGroups.map((group) => (
       <PlanningGridSource key={group.id} id={group.id} showError={matchesSearch(search, group.product)}
         reportGrid={setGridsByGroup} />
     ))}
-    {!hasResults && <div className="empty"><p>{search || productFilter ? "没有匹配的封面。" : "暂无封面策划。"}</p></div>}
+    {!hasResults && (
+      <div className="empty">
+        {search || productFilter ? (
+          <p>没有匹配的封面。</p>
+        ) : products && products.products.length === 0 ? (
+          <>
+            <h2>先准备一个产品素材</h2>
+            <p className="empty-hint">
+              封面策划需要基于产品库里的商品参考图生成 16 张候选封面。先在产品库导入商品素材，再来新建第一组封面。
+            </p>
+            <div className="empty-actions">
+              <button type="button" className="onboarding-primary-btn" onClick={() => onNavigate("product-library")}>
+                去产品库准备素材
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2>还没有候选封面</h2>
+            <p className="empty-hint">
+              选一个产品「新建一组」，把自动复制的任务粘贴到 Agent 对话，即可一次生成 16 张候选封面；挑中喜欢的再加入待策划。
+            </p>
+            <div className="empty-actions">
+              <button type="button" className="onboarding-primary-btn" disabled={saving} onClick={() => {
+                setSaveError("")
+                setDraft({ id: crypto.randomUUID().replaceAll("-", ""), product: productFilter, idea: "" })
+              }}>
+                <Plus size={16} aria-hidden="true" />
+                新建一组封面
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    )}
     {covers.length > 0 && <section className="gallery" aria-label="候选封面">
       {covers.map((cover) => (
         <PlanningCover key={cellKey(cover)} cover={cover}
           checked={selection?.has(cellKey(cover)) ?? false} locked={entering !== null}
-          onToggle={() => toggleCover(cover)} onPush={() => setPushCodes([cover.code])}
+          onToggle={() => toggleCover(cover)}
           onCopy={() => void copyCovers([cover])} onDelete={() => confirmDelete([cover])}
           onChooseProduct={() => { setSaveError(""); setDraft({ ...cover.group, existing: true }) }} />
       ))}
     </section>}
-    {pushCodes && <CoverPushDialog codes={pushCodes} target={pushTarget}
-      onTarget={onPushTarget} onClose={() => setPushCodes(null)} onSent={count => {
-        setPushCodes(null)
-        onSuccess(`已推送 ${count} 张封面到灵途创作`)
-      }} />}
     {choosingGroup && <CoverDetailDialog title="选择要加入待策划的批次" closeLabel="关闭批次选择"
       className="cover-planning-dialog" onClose={() => setChoosingGroup(false)}>
       <div className="cover-planning-dialog-body cover-planning-batch-options">
@@ -432,6 +452,11 @@ export function CoverPlanning({ board, onSuccess, onEnter, pushTarget, onPushTar
           </div>
         </div>}
         {saveError && <p className="alert" role="alert">{saveError}</p>}
+        {!draft.existing && (
+          <p className="agent-handoff-hint">
+            点击「复制任务」后会自动复制指令到剪贴板，切回 Agent 对话框粘贴发送即可开始生成。
+          </p>
+        )}
         <div className="cover-planning-actions cover-planning-dialog-actions">
           <button type="button" className="outline-btn" disabled={saving} onClick={() => setDraft(null)}>取消</button>
           <button type="submit" className="outline-btn cover-planning-enter"
@@ -461,12 +486,11 @@ function PlanningGridSource({ id, showError, reportGrid }: {
     : null
 }
 
-function PlanningCover({ cover, checked, locked, onToggle, onPush, onCopy, onDelete, onChooseProduct }: {
+function PlanningCover({ cover, checked, locked, onToggle, onCopy, onDelete, onChooseProduct }: {
   cover: CoverRef
   checked: boolean
   locked: boolean
   onToggle: () => void
-  onPush: () => void
   onCopy: () => void
   onDelete: () => void
   onChooseProduct: () => void
@@ -482,10 +506,6 @@ function PlanningCover({ cover, checked, locked, onToggle, onPush, onCopy, onDel
       <CardSelectionButton label={`勾选封面 ${code}`} checked={checked} disabled={locked} onToggle={onToggle} />
       <div className="cover-planning-card-tools">
         <button type="button" className="icon-btn cover-planning-card-action" disabled={locked}
-          aria-label={`推送封面 ${code}`} title="推送" aria-haspopup="dialog" onClick={onPush}>
-          <Send size={14} aria-hidden="true" />
-        </button>
-        <button type="button" className="icon-btn cover-planning-card-action" disabled={locked}
           aria-label={`复制封面 ${code} 的定位信息`} title="复制" onClick={onCopy}>
           <Copy size={14} aria-hidden="true" />
         </button>
@@ -495,7 +515,10 @@ function PlanningCover({ cover, checked, locked, onToggle, onPush, onCopy, onDel
         </button>
       </div>
     </div>
-    <p className="cover-planning-card-caption">{code}</p>
+    <p className="cover-planning-card-caption">
+      <span>{code}</span>
+      {group.product && <span className="cover-planning-card-meta" title={group.product}>{group.product}</span>}
+    </p>
     {!group.product && <div className="cover-planning-card-product">
       <button type="button" className="outline-btn" disabled={locked} onClick={onChooseProduct}>选择产品</button>
     </div>}
