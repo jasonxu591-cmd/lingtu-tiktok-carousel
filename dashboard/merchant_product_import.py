@@ -65,11 +65,11 @@ def creative_request(action, token, **payload):
                 detail = None
         if error.code in {400, 403, 404, 409, 413, 429}:
             if not isinstance(detail, str) and error.code == 404:
-                detail = "灵途创作的分享接口暂不可用，请检查对应服务"
-            raise HTTPException(error.code, detail if isinstance(detail, str) else "灵途创作暂时无法处理本次请求") from None
-        raise HTTPException(502, "灵途创作暂时不可用，请稍后重试") from None
+                detail = "灵途代做的分享接口暂不可用，请检查对应服务"
+            raise HTTPException(error.code, detail if isinstance(detail, str) else "灵途代做暂时无法处理本次请求") from None
+        raise HTTPException(502, "灵途代做暂时不可用，请稍后重试") from None
     except (URLError, OSError, ValueError):
-        raise HTTPException(502, "暂时无法连接灵途创作，请稍后重试") from None
+        raise HTTPException(502, "暂时无法连接灵途代做，请稍后重试") from None
 
 
 def folder_name(product):
@@ -151,7 +151,7 @@ def write_library(stage, product, fingerprint, document, assets):
         f"# {product}｜产品素材清单\n\n## 从哪开始\n\n{' · '.join(links)}\n\n"
         "## 确认与待确认\n\n## 按页面选图\n\n"
         "| 页面用途 | 款式或色款 | 首选 | 备选 | 用法 |\n| --- | --- | --- | --- | --- |\n\n"
-        "## 素材分类与来源\n\n灵途创作商家分享。参考图供资料核对。\n\n## 后续可补拍\n\n暂无\n",
+        "## 素材分类与来源\n\n灵途代做商家分享。参考图供资料核对。\n\n## 后续可补拍\n\n暂无\n",
         encoding="utf-8",
     )
     if assets:

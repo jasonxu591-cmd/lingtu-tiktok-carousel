@@ -3,7 +3,7 @@ import useSWR from "swr"
 import "./cli-authorizations.css"
 
 const products = {
-  create: "灵途创作",
+  create: "灵途代做",
   lingtuai: "灵途 AI",
   audio: "声音大师",
   link2: "灵途 AI 导航",

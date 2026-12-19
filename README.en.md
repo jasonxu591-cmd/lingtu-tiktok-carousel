@@ -37,7 +37,7 @@ You can also run `python3 dashboard/start_web.py` from the project folder and op
 
 In **封面策划** (Cover planning), select a product and copy the task to Codex. Select covers from the 16 candidates and add them to **待策划** (Ready to plan). Copy the planning instructions from Progress. Once Codex saves the drafts, review or edit them in **待生成** (Ready to generate), then copy the generation instructions.
 
-If a merchant sends you a Lingtu Create product share code, give it to Codex and ask it to add the product to the product library. Review the imported product document and reference images in **产品库** (Product library), then select the product in **封面策划** (Cover planning).
+If a merchant sends you a 灵途代做 product share code, give it to Codex and ask it to add the product to the product library. Review the imported product document and reference images in **产品库** (Product library), then select the product in **封面策划** (Cover planning).
 
 ## Install the Lingtu CLI
 
@@ -49,7 +49,7 @@ The workbench checks for the CLI when the page opens. If the top-right status sh
    python3 .agents/skills/lingtu-content-inspiration/scripts/setup_cli.py --ensure --capability inspiration --require-command auth status
    ```
 
-2. Replace `<CLI path>` with the value of the `cli` field from the installer output. Run the command and follow the browser prompts to authorize Lingtu Creation.
+2. Replace `<CLI path>` with the value of the `cli` field from the installer output. Run the command and follow the browser prompts to authorize 灵途代做.
 
    ```sh
    "<CLI path>" login --system create
@@ -85,5 +85,5 @@ For help, contact the Lingtu AI team on WeChat at `yh8000m`.
 
 1. [Lingtu AI Directory (LINK2.cn)](https://link2.cn/) brings together Lingtu’s own tools to help cross-border sellers find useful AI tools and work more efficiently.
 2. [Lingtu AI](https://ailingtu.com/)
-3. [Lingtu Creation](https://create.ailingtu.cn/)
+3. [灵途代做](https://create.ailingtu.cn/)
 4. [Pass Go - GPT Subscription Service](https://passgo.me/)

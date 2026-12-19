@@ -114,7 +114,7 @@ python3 <Skill目录>/scripts/remake_batch.py continue --job <内部目录> --cl
 
 ## 下载、本地叠字与看图验收
 
-开始生图前用实际运行 Python 执行 `python3 -c "import PIL"`。缺少 Pillow 时在工作区现有虚拟环境中安装或新建虚拟环境，使用该环境的 Python 运行 `compose`。选用覆盖目标语言的本地字体。本项目优先从 `.dashboard/fonts/` 的灵途创作同源 Noto 字体中按页面选择。生活叙事可用 Noto Sans，纸艺或绘本场景可用 Noto Serif，正体和斜体需按实际画面试排。中文可用 Noto Sans SC。保留许可文件，其他电脑缺少该目录时按随附的来源说明取得字体。
+开始生图前用实际运行 Python 执行 `python3 -c "import PIL"`。缺少 Pillow 时在工作区现有虚拟环境中安装或新建虚拟环境，使用该环境的 Python 运行 `compose`。选用覆盖目标语言的本地字体。本项目优先从 `.dashboard/fonts/` 的灵途代做同源 Noto 字体中按页面选择。生活叙事可用 Noto Sans，纸艺或绘本场景可用 Noto Serif，正体和斜体需按实际画面试排。中文可用 Noto Sans SC。保留许可文件，其他电脑缺少该目录时按随附的来源说明取得字体。
 
 批量脚本会立即保存已完成且已确认结算的底图。手动恢复单页时，用 `tasks download <ref> --directory <新的内部下载目录> --json` 下载，再用 `files --job <内部目录> --page 1 --response-file <download.json>` 关联原文件。下载失败沿用原 ref 恢复，已保存的页先处理。
 
