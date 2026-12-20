@@ -4,7 +4,7 @@
 
 把一条参考案例和自己的商品照片交给 Codex、WorkBuddy 或 Antigravity 等 Agent，告诉它想做几套，就能批量制作适合自家 TikTok 店铺的带货图文。在本地工作台可以管理商品素材、查看生成进度、挑选首图、确认成品，并支持将成品一键自动发布或定时排期到 TikTok 账号。
 
-**当前版本 V1.7** · [下载 V1.7 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.7/lingtu-tiktok-carousel-V1.7.zip) · [飞书使用指南](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
+**当前版本 V1.7** · [下载 V1.7 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.7/lingtu-tiktok-carousel-V1.7.zip) · [项目介绍与使用教程](https://link2.cn/t/image-remake-workflow)
 
 ![公开版工作台导航包含生成进度、成品库和产品库](docs/images/workbench-preview.png)
 

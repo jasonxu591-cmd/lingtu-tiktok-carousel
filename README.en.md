@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.7** · [Download V1.7 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.7/lingtu-tiktok-carousel-V1.7.zip) · [Feishu guide (Chinese)](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
+**Current version V1.7** · [Download V1.7 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.7/lingtu-tiktok-carousel-V1.7.zip) · [Overview and tutorial (Chinese)](https://link2.cn/t/image-remake-workflow)
 
 Give Codex, WorkBuddy, Antigravity, or another coding agent a reference TikTok photo post, your own product photos, and the number of carousels you want. You can create shoppable photo posts in batches for your own TikTok Shop, track generation in the local workbench, choose covers, approve finished carousels, and schedule or auto-publish them to TikTok accounts.
 
