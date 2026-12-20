@@ -10,6 +10,15 @@ from pathlib import Path, PureWindowsPath
 import sys
 
 
+# Generated examples document camera angles and must never enter the real-photo intake.
+SAMPLE_DIR = Path("来源素材/生成样片")
+SAMPLE_DIRS = {SAMPLE_DIR, Path("来源素材/已验收样片")}
+
+
+def is_sample(path):
+    return any(path.is_relative_to(folder) for folder in SAMPLE_DIRS)
+
+
 HEIC = {".heic", ".heif"}
 MEDIA = HEIC | {
     ".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".bmp", ".tiff", ".tif",
@@ -27,7 +36,7 @@ def gather_files(root, inputs):
         rel = Path(raw)
         if rel.is_absolute() or PureWindowsPath(raw).drive or ".." in rel.parts:
             raise ValueError(f"请传入产品目录内的相对路径：{raw}")
-        if any(part.startswith(".") for part in rel.parts):
+        if is_sample(rel) or any(part.startswith(".") for part in rel.parts):
             continue
         if any((root / ancestor).is_symlink() for ancestor in (rel, *rel.parents)):
             continue
@@ -49,7 +58,8 @@ def gather_files(root, inputs):
         for folder, directories, names in os.walk(path, onerror=raise_walk_error):
             base = Path(folder)
             directories[:] = [d for d in directories
-                              if not d.startswith(".") and not (base / d).is_symlink()]
+                              if not d.startswith(".") and not (base / d).is_symlink()
+                              and not is_sample((base / d).relative_to(root))]
             for name in names:
                 item = base / name
                 if (item.suffix.lower() in MEDIA and not name.startswith(".")

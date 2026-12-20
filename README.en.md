@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.6** · [Download V1.6 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.6/lingtu-tiktok-carousel-V1.6.zip) · [Feishu guide (Chinese)](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
+**Current version V1.7** · [Download V1.7 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.7/lingtu-tiktok-carousel-V1.7.zip) · [Feishu guide (Chinese)](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
 
 Give Codex, WorkBuddy, Antigravity, or another coding agent a reference TikTok photo post, your own product photos, and the number of carousels you want. You can create shoppable photo posts in batches for your own TikTok Shop, track generation in the local workbench, choose covers, approve finished carousels, and schedule or auto-publish them to TikTok accounts.
 
@@ -20,12 +20,14 @@ The download includes a white ceramic mug demo. Open the [original product photo
   <img src="交付内容/示例-白瓷咖啡杯/2026-12-05/2026-12-05-Morning-Coffee-01/03.jpg" width="31%" alt="Slide 3 pairing: Make it a ritual">
 </p>
 
-To make your own carousel, create a folder for your product under `产品素材/` and add your own photos. Ask Codex to organize the product materials to start a library or add new photos. Open **产品库** (Product library) to see the selected photos and how they can be used on each slide. Confirmed exports are saved under `交付内容/`.
+To make your own carousel, place copies in `产品素材/<product-name>/来源素材/`. Keep originals elsewhere because intake may compress standalone photos over 2 MiB. Ask Codex to organize the product materials to start a library or add new photos. Open **产品库** (Product library) to see the selected photos and how they can be used on each slide. Confirmed exports are saved under `交付内容/`.
+
+For a new batch of detail shots, put them in `产品素材/商品名/来源素材/第二批/` and ask Codex to process just that folder. The workflow checks for duplicate files by content and preserves existing IDs. Codex reviews both the originals and the processed references before updating the library.
 
 ## Quick start
 
 1. Download the project and open its folder in Codex. You’ll need Python 3.9 or later. The local workbench also requires Node.js 22.12 or later and npm.
-2. Put your product photos in `产品素材/<product-name>/`. Paste the reference link into Codex and say, for example, “Use this post as a reference to make three English photo carousels for my US TikTok Shop. My product photos are in `产品素材/<product-name>/`.”
+2. Put your product photos in `产品素材/<product-name>/来源素材/`. Paste the reference link into Codex and say, for example, “Use this post as a reference to make three English photo carousels for my US TikTok Shop. My product photos are in `产品素材/<product-name>/来源素材/`.”
 3. On first use, follow Codex’s prompts to install the Lingtu CLI, sign in with your Lingtu account, and select a creation workspace you have access to.
 4. Ask Codex to open the workbench. Choose a cover once the options are ready. When the whole carousel is complete, select **确认交付** (Confirm delivery). Each set includes sequentially numbered JPGs and a posting plan (`发布计划.md`). By default, exports are saved under `交付内容/<product-name>/<date>/`.
 

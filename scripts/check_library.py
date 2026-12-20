@@ -82,9 +82,11 @@ def sha256(path):
     return result.hexdigest()
 
 
-def check_markdown_links(root, index, preview):
+def check_markdown_links(root, index, preview, catalog_text=None):
     catalog = root / "产品素材清单.md"
-    lines = catalog.read_text(encoding="utf-8").splitlines()
+    if catalog_text is None:
+        catalog_text = catalog.read_text(encoding="utf-8")
+    lines = catalog_text.splitlines()
     if not lines or lines[0] != f"# {root.name}｜产品素材清单":
         raise ValueError(f"{catalog.name}: 标题应为「{root.name}｜产品素材清单」")
     sections = []
@@ -138,7 +140,7 @@ def check_markdown_links(root, index, preview):
         raise ValueError(f"{catalog.name}: 「按页面选图」缺少标准表头")
 
 
-def check(root, index):
+def check(root, index, *, catalog_text=None):
     if not root.is_dir():
         raise ValueError(f"找不到产品目录：{root}")
     root_entries = {"产品素材清单.md", "AI参考图", "来源素材"}
@@ -262,7 +264,7 @@ def check(root, index):
             for key in values:
                 if key not in ids or key in excluded:
                     raise ValueError(f"{label}.{field}: {key} 未登记或已排除出选图范围")
-    check_markdown_links(root, path, preview)
+    check_markdown_links(root, path, preview, catalog_text)
     return len(ids), len(routes)
 
 

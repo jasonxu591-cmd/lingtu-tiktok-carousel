@@ -4,7 +4,7 @@
 
 把一条参考案例和自己的商品照片交给 Codex、WorkBuddy 或 Antigravity 等 Agent，告诉它想做几套，就能批量制作适合自家 TikTok 店铺的带货图文。在本地工作台可以管理商品素材、查看生成进度、挑选首图、确认成品，并支持将成品一键自动发布或定时排期到 TikTok 账号。
 
-**当前版本 V1.6** · [下载 V1.6 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.6/lingtu-tiktok-carousel-V1.6.zip) · [飞书使用指南](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
+**当前版本 V1.7** · [下载 V1.7 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.7/lingtu-tiktok-carousel-V1.7.zip) · [飞书使用指南](https://ecn3g2p9cy8r.feishu.cn/wiki/SEPBwJElpiYDZYkqzdjcL1Zyn3f?fromScene=spaceOverview)
 
 ![公开版工作台导航包含生成进度、成品库和产品库](docs/images/workbench-preview.png)
 
@@ -20,12 +20,14 @@
   <img src="交付内容/示例-白瓷咖啡杯/2026-12-05/2026-12-05-Morning-Coffee-01/03.jpg" width="31%" alt="第 3 张搭配页：Make it a ritual">
 </p>
 
-制作自己的图文时，在 `产品素材/` 下新建一个以你的商品命名的文件夹，放入自己的照片。对 Codex 说「整理产品素材」，即可初始化图库或给现有图库补图，在工作台的「产品库」查看选图和页面用途。成品确认交付后会保存到 `交付内容/`。
+制作自己的图文时，把照片副本放进 `产品素材/商品名/来源素材/`。请另存原件，整理时可能会压缩超过 2 MiB 的独立照片。对 Codex 说「整理产品素材」，即可初始化图库或给现有图库补图，在工作台的「产品库」查看选图和页面用途。成品确认交付后会保存到 `交付内容/`。
+
+补拍了商品细节时，把新照片单独放进 `产品素材/商品名/来源素材/第二批/`，告诉 Codex「只整理这个商品第二批的照片」。整理时会按文件内容去重，保留已有编号。Codex 先看原图，再核对处理后的参考图，验收通过后才更新图库。
 
 ## 快速开始
 
 1. 下载项目，用 Codex 打开项目文件夹。请准备 Python 3.9+。运行本地工作台还需要 Node.js 22.12+ 和 npm。
-2. 把商品照片放到 `产品素材/商品名/`，再告诉 Codex「参考这条案例，给美国 TikTok 店铺做 3 套英文图文，商品照片在 `产品素材/商品名/`」，并附上案例链接。
+2. 把商品照片放到 `产品素材/商品名/来源素材/`，再告诉 Codex「参考这条案例，给美国 TikTok 店铺做 3 套英文图文，商品照片在 `产品素材/商品名/来源素材/`」，并附上案例链接。
 3. 首次使用时，按 Codex 的提示安装灵途 CLI、登录自己的灵途账号，并选择有权限的「灵途代做」工作区。
 4. 双击下方对应系统的启动文件，或在 Codex 里说「打开工作台」。首图生成后先挑选要用的版本，整套完成后点「确认交付」。每套成品包含按顺序编号的 JPG 和一份 `发布计划.md`，默认保存在 `交付内容/商品名/日期/`。
 
