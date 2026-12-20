@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react"
-import { ArrowUpRight, Camera, ChevronLeft, ChevronRight, CircleAlert, FileText, ImageOff, LoaderCircle, Trash2 } from "lucide-react"
+import { useState } from "react"
+import { ArrowUpRight, Camera, ChevronLeft, ChevronRight, CircleAlert, FileText, ImageOff, LoaderCircle, Search, Trash2, X } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -7,6 +7,7 @@ import useSWR from "swr"
 import { CoverDetailDialog } from "./CoverDetailDialog"
 import { OnboardingCard, type GuideView } from "./OnboardingGuide"
 import type { Board } from "./data"
+import { Select } from "./Select"
 import "./product-library.css"
 
 interface Material {
@@ -63,6 +64,16 @@ function productHeadingId(product: Product) {
   return `product-materials-${product.id}`
 }
 
+const SELECTED_PRODUCT_STORAGE_KEY = "lingtu.productLibrary.selectedId"
+
+function readStoredProductId(): string {
+  try {
+    return window.sessionStorage.getItem(SELECTED_PRODUCT_STORAGE_KEY) ?? ""
+  } catch {
+    return ""
+  }
+}
+
 export function ProductLibrary({ board, onNotify, onNavigate }: {
   board?: Board
   onNotify: (message: string, tone?: "success" | "warning") => void
@@ -71,21 +82,24 @@ export function ProductLibrary({ board, onNotify, onNavigate }: {
   const { data, error, mutate } = useSWR<{ products: Product[] }>(
     "/api/product-library", fetchProducts
   )
-  const [currentHeading, setCurrentHeading] = useState("")
+  const [searchQuery, setSearchQuery] = useState("")
+  const [selectedId, setSelectedId] = useState(readStoredProductId)
   const products = data?.products ?? []
-  const controlsRef = useRef<HTMLDivElement>(null)
-  const jumpNavRef = useRef<HTMLElement>(null)
-  const jumpScroll = useRef<number | null>(null)
 
-  function jumpToProduct(product: Product) {
-    const heading = document.getElementById(productHeadingId(product))
-    if (!heading) return
+  const query = searchQuery.trim().toLowerCase()
+  const visibleProducts = products.filter(product => product.id.toLowerCase().includes(query))
+  const activeProduct = visibleProducts.find(product => product.id === selectedId) ?? visibleProducts[0]
 
-    setCurrentHeading(heading.id)
-    heading.focus({ preventScroll: true })
-    heading.scrollIntoView({ behavior: "instant" })
-    // At the bottom of the page a short section may not reach the sticky controls.
-    jumpScroll.current = window.scrollY
+  function selectProduct(id: string) {
+    setSelectedId(id)
+    try {
+      window.sessionStorage.setItem(SELECTED_PRODUCT_STORAGE_KEY, id)
+    } catch {
+      // Ignore storage write errors.
+    }
+    if (window.scrollY > 120) {
+      window.scrollTo({ top: 0, behavior: "instant" })
+    }
   }
 
   async function sendToTrash(productId: string, asset: Material) {
@@ -106,94 +120,115 @@ export function ProductLibrary({ board, onNotify, onNavigate }: {
     onNotify(`已将 ${asset.id} ${asset.title} 移到废纸篓`)
   }
 
-  useLayoutEffect(() => {
-    const controls = controlsRef.current
-    const library = controls?.parentElement
-    if (!controls || !library) return
+  const mobileSelectOptions = visibleProducts.map((product) => ({
+    value: product.id,
+    label: `${product.id} · ${product.assets.length} 张素材`,
+  }))
 
-    const headings = Array.from(library.querySelectorAll<HTMLHeadingElement>(".product-library-title > h2"))
-    let frame: number | null = null
-    jumpScroll.current = null
-
-    const syncCurrentHeading = () => {
-      const scroll = window.scrollY
-      if (jumpScroll.current !== null && Math.abs(scroll - jumpScroll.current) < 1) return
-      jumpScroll.current = null
-
-      const boundary = controls.getBoundingClientRect().bottom + 16
-      let current = headings[0]
-      for (const heading of headings) {
-        if (heading.getBoundingClientRect().top > boundary) break
-        current = heading
-      }
-      if (scroll > 1 && scroll + window.innerHeight >= document.documentElement.scrollHeight - 1) {
-        current = headings[headings.length - 1]
-      }
-      setCurrentHeading(current?.id ?? "")
-    }
-    const schedule = () => {
-      if (frame !== null) return
-      frame = window.requestAnimationFrame(() => {
-        frame = null
-        syncCurrentHeading()
-      })
-    }
-    const update = () => {
-      library.style.setProperty("--product-controls-height", `${controls.offsetHeight}px`)
-      syncCurrentHeading()
-    }
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(controls, { box: "border-box" })
-    window.addEventListener("scroll", schedule, { passive: true })
-    window.addEventListener("resize", schedule)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener("scroll", schedule)
-      window.removeEventListener("resize", schedule)
-      if (frame !== null) window.cancelAnimationFrame(frame)
-      library.style.removeProperty("--product-controls-height")
-    }
-  }, [data])
-  useLayoutEffect(() => {
-    const nav = jumpNavRef.current
-    const active = nav?.querySelector('button[aria-current="location"]')
-    if (!nav || !active) return
-
-    const strip = nav.getBoundingClientRect()
-    const button = active.getBoundingClientRect()
-    if (button.left < strip.left) {
-      nav.scrollLeft += button.left - strip.left - 4
-    } else if (button.right > strip.right) {
-      nav.scrollLeft += button.right - strip.right + 4
-    }
-  }, [currentHeading])
+  const searchField = (
+    <div className="product-sidebar-search">
+      <Search size={14} aria-hidden="true" />
+      <input
+        type="text"
+        value={searchQuery}
+        onChange={(event) => setSearchQuery(event.target.value)}
+        placeholder="搜索产品名称…"
+        aria-label="搜索产品名称"
+      />
+      {searchQuery && (
+        <button type="button" className="product-sidebar-clear" aria-label="清空搜索"
+          onClick={() => setSearchQuery("")}>
+          <X size={13} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  )
 
   return (
     <div className="main-inner product-library">
-      {products.length > 0 && (
-        <div className="sticky-controls product-library-controls" ref={controlsRef}>
-          <nav className="product-library-jump" aria-label="跳转到产品" ref={jumpNavRef}>
-            {products.map((product) => (
-              <button key={product.id} type="button"
-                aria-current={currentHeading === productHeadingId(product) ? "location" : undefined}
-                onClick={() => jumpToProduct(product)}>{product.id}</button>
-            ))}
-          </nav>
-        </div>
-      )}
       {error && <div className="alert" role="alert">产品库暂时无法读取，请刷新页面重试。</div>}
       {!data && !error && <div className="empty"><LoaderCircle className="animate-spin" size={24} />正在读取产品素材</div>}
       {data && products.length === 0 && (
         <OnboardingCard board={board} onNavigate={onNavigate} onNotify={onNotify} />
       )}
       {products.length > 0 && (
-        <div className="product-library-groups">
-          {products.map((product) => (
-            <ProductMaterials key={product.id} product={product}
-              onTrash={(item) => sendToTrash(product.id, item)} />
-          ))}
-        </div>
+        <>
+          <div className="product-mobile-bar">
+            {searchField}
+            {visibleProducts.length > 0 && activeProduct && (
+              <Select
+                label="选择产品"
+                value={activeProduct.id}
+                options={mobileSelectOptions}
+                onChange={selectProduct}
+              />
+            )}
+          </div>
+
+          <div className="product-library-layout">
+            <aside className="product-sidebar" aria-label="产品目录">
+              <div className="product-sidebar-head">
+                {searchField}
+              </div>
+
+              <div className="product-sidebar-list">
+                {visibleProducts.length === 0 ? (
+                  <div className="product-sidebar-empty">
+                    <p>没有匹配的产品</p>
+                    <button type="button" className="outline-btn" onClick={() => setSearchQuery("")}>清空搜索</button>
+                  </div>
+                ) : (
+                  <ul className="product-sidebar-items">
+                    {visibleProducts.map((product) => {
+                      const thumb = product.assets.find(item => item.available)
+                      const active = activeProduct?.id === product.id
+                      return (
+                        <li key={product.id}>
+                          <button
+                            type="button"
+                            className="product-sidebar-item"
+                            aria-current={active ? "true" : undefined}
+                            onClick={() => selectProduct(product.id)}
+                          >
+                            <span className="product-sidebar-thumb">
+                              {thumb
+                                ? <img src={imageUrl(product.id, thumb.id, { thumb: true })} alt="" loading="lazy" />
+                                : <ImageOff size={14} aria-hidden="true" />}
+                            </span>
+                            <span className="product-sidebar-info">
+                              <span className="product-sidebar-name">
+                                <span title={product.id}>{product.id}</span>
+                                {product.pending.length > 0 && (
+                                  <span className="product-sidebar-pending" role="img" aria-label="有待确认事项" title="有待确认事项" />
+                                )}
+                              </span>
+                              <span className="product-sidebar-meta">{product.assets.length} 张素材</span>
+                            </span>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            </aside>
+
+            <div className="product-detail-canvas">
+              {activeProduct ? (
+                <ProductMaterials
+                  key={activeProduct.id}
+                  product={activeProduct}
+                  onTrash={(item) => sendToTrash(activeProduct.id, item)}
+                />
+              ) : (
+                <div className="empty product-library-filtered-empty">
+                  <p>找不到包含「{searchQuery}」的产品</p>
+                  <button type="button" className="outline-btn" onClick={() => setSearchQuery("")}>清空搜索</button>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
       )}
     </div>
   )
