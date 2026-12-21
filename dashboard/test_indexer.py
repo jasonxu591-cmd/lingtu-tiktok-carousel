@@ -43,6 +43,19 @@ class IndexTest(unittest.TestCase):
             "series": [{"id": "one", "name": "咖啡桌", "job": ".work/咖啡桌", "attention": "请确认页数"}],
         })
 
+    def test_pending_error_is_page_specific_and_clears_after_submission(self):
+        self.register()
+        attempt = {"serverBatch": "b", "phase": "batch_waiting", "submissionStatus": "blocked",
+                   "submissionError": "图片提示词最多 1000 个字符 https://example.com/private"}
+        job = {"plan": {"pages": [{"number": 1}]}, "pages": [{"number": 1, "attempts": [attempt]}]}
+        self.write(self.job / "job.json", job)
+        page = self.board()["series"][0]["pages"][0]
+        self.assertEqual(page["status"], "blocked")
+        self.assertEqual(page["submissionError"], "图片提示词最多 1000 个字符 [已隐藏]")
+        attempt["phase"] = "submission_started"
+        self.write(self.job / "job.json", job)
+        self.assertNotIn("submissionError", self.board()["series"][0]["pages"][0])
+
     def test_batch_waiting_status(self):
         for flag, expected in [(None, "waiting"), ("rate_limited", "rate_limited"), ("unconfirmed", "unconfirmed")]:
             attempt = {"serverBatch": "original", "phase": "batch_waiting",

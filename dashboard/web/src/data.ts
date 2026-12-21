@@ -1,9 +1,10 @@
-export type PageStatus = "waiting" | "rate_limited" | "unconfirmed" | "planned" | "generating" | "compose" | "review" | "rework" | "passed" | "failed" | "delivered"
+export type PageStatus = "blocked" | "waiting" | "rate_limited" | "unconfirmed" | "planned" | "generating" | "compose" | "review" | "rework" | "passed" | "failed" | "delivered"
 export type SeriesStatus = "planning" | "generating" | "compose" | "review" | "rework" | "delivered" | "trashed"
 export type ProgressStage = "pending" | "planning" | "planned" | "generating" | "review" | "delivered"
 export interface Page {
   number: number
   status: PageStatus
+  submissionError?: string
   image: boolean
   imageModel?: string
   imageEdited?: boolean
@@ -58,6 +59,7 @@ export interface Board {
   syncedAt: string
 }
 export const pageLabel: Record<PageStatus, string> = {
+  blocked: "提交失败",
   waiting: "等待提交",
   rate_limited: "限流暂停",
   unconfirmed: "提交待确认",
@@ -97,7 +99,7 @@ export function progressStage(series: Series): ProgressStage {
 export function seriesProgressLabel(series: Series) {
   const stage = progressStage(series)
   if (stage === "generating" && !series.pages.some(page => page.status === "generating")) {
-    for (const status of ["unconfirmed", "rate_limited", "waiting"] as const) {
+    for (const status of ["blocked", "unconfirmed", "rate_limited", "waiting"] as const) {
       if (series.pages.some(page => page.status === status)) return pageLabel[status]
     }
   }

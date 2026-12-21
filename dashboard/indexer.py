@@ -153,7 +153,7 @@ def page_status(attempts, image, needs_composition=False):
     if needs_composition:
         return "compose"
     if attempt.get("phase") == "batch_waiting" and attempt.get("serverBatch"):
-        return {"rate_limited": "rate_limited", "unconfirmed": "unconfirmed"}.get(
+        return {"rate_limited": "rate_limited", "unconfirmed": "unconfirmed", "blocked": "blocked"}.get(
             attempt.get("submissionStatus"), "waiting")
     if len(attempts) > 1:
         return "rework"
@@ -170,7 +170,7 @@ def series_status(pages):
         return "rework"
     if "compose" in states:
         return "compose"
-    if states & {"generating", "waiting", "rate_limited", "unconfirmed"}:
+    if states & {"generating", "waiting", "rate_limited", "unconfirmed", "blocked"}:
         return "generating"
     if states & {"review", "passed"}:
         return "review"
@@ -203,6 +203,7 @@ class Index:
         self._previous = None
         self._synced = None
         self._jobs = {}
+        self._submission_errors = {}
         with closing(sqlite3.connect(self.db)) as conn:
             conn.executescript(SCHEMA)
             batch_columns = {row[1] for row in conn.execute("PRAGMA table_info(batches)")}
@@ -305,7 +306,7 @@ class Index:
             return self.deliveries / path.relative_to(self.root.parent / "交付内容")
         return path
 
-    def _job_pages(self, jobdir, job):
+    def _job_pages(self, jobdir, job, errors=None, page_number=None):
         plan = mapping(job.get("plan")) or self._json(jobdir / "plan.json")
         numbers = {}
         for item in records(plan.get("pages")):
@@ -317,6 +318,14 @@ class Index:
                 continue
             attempts = records(page.get("attempts"))
             attempt = attempts[-1] if attempts else {}
+            if errors is not None:
+                task = mapping(attempt.get("task"))
+                reason = attempt.get("submissionError") if attempt.get("phase") == "batch_waiting" else None
+                if task.get("state") == "failed":
+                    reason = task.get("message") or mapping(task.get("result")).get("failureReason")
+                if isinstance(reason, str) and reason.strip():
+                    errors[page_number or page["number"]] = re.sub(
+                        r"https?://\S+|(?i:bearer\s+|ltak_)[^\s]+", "[已隐藏]", reason.strip())[:220]
             info = mapping(attempt.get("file"))
             image = None
             local_text = job.get("textMode") == "local"
@@ -333,7 +342,7 @@ class Index:
                           self._store_path(jobdir) if image else None, model, False)
         return tuple(numbers[n] for n in sorted(numbers))
 
-    def _work_pages(self, directory, work):
+    def _work_pages(self, directory, work, errors=None):
         root = directory.parent.parent
         pages = []
         for item in records(work.get("outline")):
@@ -352,7 +361,7 @@ class Index:
             pending = location(mapping(slot.get("pending")).get("job"), root)
             state = "passed" if image else "planned"
             if inside(pending, root):
-                pending_pages = self._job_pages(pending, self._json(pending / "job.json"))
+                pending_pages = self._job_pages(pending, self._json(pending / "job.json"), errors, n)
                 if pending_pages:
                     _, state, pending_image, _, pending_model, edited_pending = pending_pages[0]
                     if state == "rework" and image is None:
@@ -389,6 +398,7 @@ class Index:
     def _registered(self, trashed):
         batches, series, claimed, stages = {}, {}, set(), {}
         jobs = {}
+        submission_errors = {}
         manifests = self.data / "batches"
         for manifest in sorted(manifests.glob("*.json")):
             if not inside(manifest, manifests):
@@ -415,6 +425,7 @@ class Index:
                     continue
                 jobdir = location(entry.get("job"), self.root)
                 key = identity("registered", batch, entry["id"])
+                errors = {}
                 name = entry.get("name") if isinstance(entry.get("name"), str) else entry["id"]
                 attention = entry.get("attention") if isinstance(entry.get("attention"), str) else ""
                 summary = entry.get("summary") if isinstance(entry.get("summary"), str) else ""
@@ -426,7 +437,7 @@ class Index:
                 if jobdir and inside(jobdir, jobdir) and jobdir.is_dir():
                     work = self._json(jobdir / "record.json") if jobdir.parent.name == "works" else {}
                     if work.get("schema") == 2 and work.get("id") == jobdir.name:
-                        pages = self._work_pages(jobdir, work)
+                        pages = self._work_pages(jobdir, work, errors)
                         journal = jobdir / "record.json"
                         exported = next((item for item in reversed(records(work.get("exports")))
                                          if item.get("kind") == "delivery" and item.get("completedAt")), {})
@@ -436,7 +447,7 @@ class Index:
                         work = {}
                         journal = jobdir / "job.json"
                         job = self._json(journal)
-                        pages = self._job_pages(jobdir, job)
+                        pages = self._job_pages(jobdir, job, errors)
                         delivery = job.get("delivery")
                         completed_at = job.get("deliveryCompletedAt")
                     draft = jobdir / "发布计划.md"
@@ -468,11 +479,11 @@ class Index:
                     cover_job = location(entry.get("coverJob"), self.root)
                     if status == "planning" and cover_job and cover_job.is_dir():
                         cover_journal = cover_job / "job.json"
-                        cover_pages = self._job_pages(cover_job, self._json(cover_journal))
+                        cover_pages = self._job_pages(cover_job, self._json(cover_journal), errors)
                         cover = next((page for page in cover_pages if page[0] == 1), None)
                         if cover and cover[1] != "planned":
                             status = "generating"
-                            if cover[1] in {"waiting", "rate_limited", "unconfirmed"}:
+                            if cover[1] in {"waiting", "rate_limited", "unconfirmed", "blocked"}:
                                 pages = (cover, *(page for page in pages if page[0] != 1))
                             if cover[2] and not any(n == 1 and image for n, _, image, *_ in pages):
                                 # The candidate is previewable before it is adopted by the work.
@@ -491,6 +502,8 @@ class Index:
                         modified = max(modified, removed[1])
                         attention = ""
                     folder = None
+                if errors and status not in ("delivered", "trashed"):
+                    submission_errors[key] = errors
                 values = (key, batch, product, name, day, status, modified, self._store_path(folder),
                           self._store_path(folder / "发布计划.md") if folder else None,
                           self._store_path(output) if folder else None, attention, summary,
@@ -504,6 +517,7 @@ class Index:
             batches[batch] = (batch, product, public_source(data.get("source")), target, updated,
                               started.astimezone(timezone.utc).isoformat())
         self._jobs = jobs
+        self._submission_errors = submission_errors
         return batches, series, claimed, stages
 
     def _uncommitted_export(self, folder, stages):
@@ -860,6 +874,9 @@ class Index:
                     page["imageModel"] = model
                 if edited:
                     page["imageEdited"] = True
+                reason = self._submission_errors.get(key, {}).get(n)
+                if reason:
+                    page["submissionError"] = reason
                 series[key]["pages"].append(page)
             for key, item in series.items():
                 pages = self._previous[1].get(key, (None, ()))[1] if self._previous else ()

@@ -2,9 +2,11 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.9** · [Download V1.9 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.9/lingtu-tiktok-carousel-V1.9.zip) · [Overview and tutorial (Chinese)](https://link2.cn/t/image-remake-workflow)
+**Current version V1.10** · [Download V1.10 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.10/lingtu-tiktok-carousel-V1.10.zip) · [Overview and tutorial (Chinese)](https://link2.cn/t/image-remake-workflow)
 
-Run `lingtu update` to install preview.62 or newer. Batch generation waits after confirmed rate limits and resumes with the same request IDs. Progress cards distinguish queued pages, rate limits and unconfirmed submissions. Check the original request if submission is uncertain.
+Repeated outline text is shortened to fit the 1,000-character limit on affected requests. See per-page errors in the dashboard. Use recover on the original device after checking the saved single-page request and its history. Do not recreate accepted pages.
+
+Run `lingtu update` to install preview.63 or newer. Batch generation waits after confirmed rate limits and resumes with the same request IDs. Progress cards distinguish queued pages, rate limits and unconfirmed submissions. Check the original request if submission is uncertain.
 
 Search for “咖啡” in the product library to find the demo. On desktop, the directory shows a thumbnail when available, the material count and an orange dot for pending questions. On narrow screens, use the dropdown to switch products. Refreshing the same tab keeps your last selection.
 

@@ -290,6 +290,9 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
                       {displayTime(series.updatedAt) && "更新于 " + displayTime(series.updatedAt)}
                     </small>
                   </div>
+                  {current?.submissionError && (
+                    <p className="action-error attention-message" role="status">第 {current.number} 页 · {current.submissionError}</p>
+                  )}
                   {series.attention && (
                     <p className="action-error attention-message">待确认 · {series.attention}</p>
                   )}
@@ -313,7 +316,7 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
                             {p.feedback && !editing && <small className="page-feedback">{p.feedback}</small>}
                           </span>
                           <span className={"status-pill " +
-                            (["failed", "review", "rework", "compose"].includes(p.status) ? "attention" : "")}>
+                            (["blocked", "unconfirmed", "failed", "review", "rework", "compose"].includes(p.status) ? "attention" : "")}>
                             {pageLabel[p.status]}
                           </span>
                         </button>

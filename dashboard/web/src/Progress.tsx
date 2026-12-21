@@ -490,6 +490,7 @@ function SeriesCard({ series, selected, onSelect, onToggleSelected, onRemove, de
   const input = series.planningInput
   const thumbnail = cover ? imageUrl(series, cover, true) : input && coverPreviewUrl(input.gridId, input.cell, true)
   const generated = pages.filter((page) => page.image).length
+  const problem = pages.find(page => page.submissionError)
   const pendingLabels = (["rate_limited", "waiting", "unconfirmed"] as const).map(status => {
     const count = pages.filter(page => page.status === status).length
     return count ? `${count} 页${pageLabel[status]}` : ""
@@ -521,6 +522,7 @@ function SeriesCard({ series, selected, onSelect, onToggleSelected, onRemove, de
               </span>
               {series.summary && <span className="progress-card-summary">{series.summary}</span>}
               {stage === "generating" && <small>出图 {generated}/{pages.length}{issues > 0 && ` · ${issues} 页需处理`}</small>}
+              {problem && <small className="attention-note">第 {problem.number} 页 · {pageLabel[problem.status]} · {problem.submissionError}</small>}
               {pendingLabels && <small className="attention-note">{pendingLabels}</small>}
               {feedback > 0 && <small className="attention-note">{feedback} 页有修改意见</small>}
             </>

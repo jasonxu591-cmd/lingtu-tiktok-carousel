@@ -88,3 +88,27 @@ class RetryTest(unittest.TestCase):
         with patch.object(batch, "invoke", return_value=response(True)) as cli:
             self.assertTrue(self.advance()["needsAttention"])
             self.assertEqual(cli.call_count, 9)
+
+    def test_failed_page_keeps_error_across_get_until_success(self):
+        failure = response(True)
+        failure["batch"].update(code="", error="图片提示词最多 1000 个字符", failedItemId="2")
+        batch.apply_response(self.root, "batch", failure)
+        query = response(True)
+        query["batch"].pop("state")
+        batch.apply_response(self.root, "batch", query)
+        pages = batch.workflow.read_json(self.root / "job.json")["pages"]
+        self.assertNotIn("submissionError", pages[0]["attempts"][0])
+        self.assertIn("1000", pages[1]["attempts"][0]["submissionError"])
+        batch.apply_response(self.root, "batch", response())
+        pages = batch.workflow.read_json(self.root / "job.json")["pages"]
+        self.assertNotIn("submissionError", pages[1]["attempts"][0])
+
+    def test_recovery_validates_before_continue(self):
+        with patch.object(batch, "invoke", return_value=response(True)) as cli:
+            with self.assertRaisesRegex(ValueError, "已有任务"):
+                self.advance("recover")
+            self.assertEqual(cli.call_count, 1)
+        self.args.cooldown.reset_mock()
+        with patch.object(batch, "invoke", return_value=response()) as cli:
+            self.advance("verify")
+            self.assertEqual([c.args[2] for c in cli.call_args_list], ["get"])
