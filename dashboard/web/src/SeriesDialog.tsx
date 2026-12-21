@@ -13,7 +13,7 @@ import {
 } from "lucide-react"
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
-import { displayTime, imageUrl, pageLabel, productName, progressLabel, progressStage, seriesUrl, type Board, type Series } from "./data"
+import { displayTime, imageUrl, pageLabel, productName, progressStage, seriesProgressLabel, seriesUrl, type Board, type Series } from "./data"
 
 type Publication = { text: string; version: string; editable: boolean }
 
@@ -208,7 +208,7 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
             <p>
               {productName(series.product)}
               <span> / </span>
-              {series.date || progressLabel[stage]}
+              {series.date || seriesProgressLabel(series)}
               {source && /^https?:\/\//i.test(source) && (
                 <>
                   <span> / </span>
@@ -285,7 +285,7 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
               {tab === "pages" ? (
                 <>
                   <div className="detail-status">
-                    <span>{progressLabel[stage]}</span>
+                    <span>{seriesProgressLabel(series)}</span>
                     <small>
                       {displayTime(series.updatedAt) && "更新于 " + displayTime(series.updatedAt)}
                     </small>

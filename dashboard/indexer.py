@@ -152,6 +152,9 @@ def page_status(attempts, image, needs_composition=False):
         return "review"
     if needs_composition:
         return "compose"
+    if attempt.get("phase") == "batch_waiting" and attempt.get("serverBatch"):
+        return {"rate_limited": "rate_limited", "unconfirmed": "unconfirmed"}.get(
+            attempt.get("submissionStatus"), "waiting")
     if len(attempts) > 1:
         return "rework"
     if attempt.get("submissionStartedAt") or attempt.get("phase") in (
@@ -167,7 +170,7 @@ def series_status(pages):
         return "rework"
     if "compose" in states:
         return "compose"
-    if "generating" in states:
+    if states & {"generating", "waiting", "rate_limited", "unconfirmed"}:
         return "generating"
     if states & {"review", "passed"}:
         return "review"
@@ -469,6 +472,8 @@ class Index:
                         cover = next((page for page in cover_pages if page[0] == 1), None)
                         if cover and cover[1] != "planned":
                             status = "generating"
+                            if cover[1] in {"waiting", "rate_limited", "unconfirmed"}:
+                                pages = (cover, *(page for page in pages if page[0] != 1))
                             if cover[2] and not any(n == 1 and image for n, _, image, *_ in pages):
                                 # The candidate is previewable before it is adopted by the work.
                                 preview = (1, "generating", *cover[2:])

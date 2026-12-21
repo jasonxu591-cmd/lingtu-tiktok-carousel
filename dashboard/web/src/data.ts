@@ -1,4 +1,4 @@
-export type PageStatus = "planned" | "generating" | "compose" | "review" | "rework" | "passed" | "failed" | "delivered"
+export type PageStatus = "waiting" | "rate_limited" | "unconfirmed" | "planned" | "generating" | "compose" | "review" | "rework" | "passed" | "failed" | "delivered"
 export type SeriesStatus = "planning" | "generating" | "compose" | "review" | "rework" | "delivered" | "trashed"
 export type ProgressStage = "pending" | "planning" | "planned" | "generating" | "review" | "delivered"
 export interface Page {
@@ -58,6 +58,9 @@ export interface Board {
   syncedAt: string
 }
 export const pageLabel: Record<PageStatus, string> = {
+  waiting: "等待提交",
+  rate_limited: "限流暂停",
+  unconfirmed: "提交待确认",
   planned: "待生成",
   generating: "生成中",
   compose: "待叠字",
@@ -90,6 +93,15 @@ export function progressStage(series: Series): ProgressStage {
   if (series.stage && series.stage !== "trashed") return series.stage
   if (series.status === "planning" || series.status === "delivered") return series.status
   return series.pages.length && series.pages.every((page) => page.image) ? "review" : "generating"
+}
+export function seriesProgressLabel(series: Series) {
+  const stage = progressStage(series)
+  if (stage === "generating" && !series.pages.some(page => page.status === "generating")) {
+    for (const status of ["unconfirmed", "rate_limited", "waiting"] as const) {
+      if (series.pages.some(page => page.status === status)) return pageLabel[status]
+    }
+  }
+  return progressLabel[stage]
 }
 export const seriesUrl = (id: string) => "/api/series/" + encodeURIComponent(id)
 export const coverGridUrl = (id: string) => "/api/cover-planning/" + encodeURIComponent(id)

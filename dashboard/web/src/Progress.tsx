@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { ChevronDown, ImageIcon, Trash2, Workflow } from "lucide-react"
 import { CardSelectionButton } from "./CardSelectionButton"
 import { CoverDetailDialog } from "./CoverDetailDialog"
-import { coverPreviewUrl, imageUrl, productName, progressLabel, progressStage, type Board, type PlanningDraft, type Series } from "./data"
+import { coverPreviewUrl, imageUrl, pageLabel, productName, progressLabel, progressStage, seriesProgressLabel, type Board, type PlanningDraft, type Series } from "./data"
 import { Select } from "./Select"
 import { QuickRemakePromptButton, type GuideView } from "./OnboardingGuide"
 import { PlanningQueue } from "./PlanningQueue"
@@ -348,7 +348,7 @@ function PlanningDraftDialog({ series, onClose, onBoardChange, onSuccess, onCopy
   if (!content || !draft) return null
 
   return (
-    <CoverDetailDialog title={series.name} subtitle={`${productName(series.product)} · ${progressLabel[stage]}`}
+    <CoverDetailDialog title={series.name} subtitle={`${productName(series.product)} · ${seriesProgressLabel(series)}`}
       closeLabel="关闭策划草案" className="progress-draft-dialog" onClose={onClose}>
       <form className="progress-draft-content" onSubmit={(event) => { event.preventDefault(); void save() }}>
         <div className="progress-draft-overview">
@@ -490,6 +490,10 @@ function SeriesCard({ series, selected, onSelect, onToggleSelected, onRemove, de
   const input = series.planningInput
   const thumbnail = cover ? imageUrl(series, cover, true) : input && coverPreviewUrl(input.gridId, input.cell, true)
   const generated = pages.filter((page) => page.image).length
+  const pendingLabels = (["rate_limited", "waiting", "unconfirmed"] as const).map(status => {
+    const count = pages.filter(page => page.status === status).length
+    return count ? `${count} 页${pageLabel[status]}` : ""
+  }).filter(Boolean).join(" · ")
   const issues = pages.filter((page) => page.status === "failed" || page.status === "rework").length
   const feedback = pages.filter((page) => page.feedback).length
   const stage = progressStage(series)
@@ -509,14 +513,15 @@ function SeriesCard({ series, selected, onSelect, onToggleSelected, onRemove, de
             </>
           ) : (
             <>
-              <span className="sr-only">{progressLabel[stage]}</span>
+              <span className="sr-only">{seriesProgressLabel(series)}</span>
               <strong>{series.name}</strong>
               <span className="progress-card-meta">
                 <small>{productName(series.product)}</small>
-                {(input || series.draft) && <small>{progressLabel[stage]}</small>}
+                {(input || series.draft) && <small>{seriesProgressLabel(series)}</small>}
               </span>
               {series.summary && <span className="progress-card-summary">{series.summary}</span>}
               {stage === "generating" && <small>出图 {generated}/{pages.length}{issues > 0 && ` · ${issues} 页需处理`}</small>}
+              {pendingLabels && <small className="attention-note">{pendingLabels}</small>}
               {feedback > 0 && <small className="attention-note">{feedback} 页有修改意见</small>}
             </>
           )}

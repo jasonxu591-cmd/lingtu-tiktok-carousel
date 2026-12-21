@@ -43,6 +43,14 @@ class IndexTest(unittest.TestCase):
             "series": [{"id": "one", "name": "咖啡桌", "job": ".work/咖啡桌", "attention": "请确认页数"}],
         })
 
+    def test_batch_waiting_status(self):
+        for flag, expected in [(None, "waiting"), ("rate_limited", "rate_limited"), ("unconfirmed", "unconfirmed")]:
+            attempt = {"serverBatch": "original", "phase": "batch_waiting",
+                       "submissionStartedAt": "2026-12-21", "submissionStatus": flag}
+            pages = self.index._job_pages(self.job, {"plan": {"pages": [{"number": 1}]},
+                                                   "pages": [{"number": 1, "attempts": [attempt]}]})
+            self.assertEqual(pages[0][1], expected)
+
     def test_only_series_with_a_submitted_cover_leaves_planning(self):
         self.register()
         manifest = self.root / ".dashboard/batches/first.json"
