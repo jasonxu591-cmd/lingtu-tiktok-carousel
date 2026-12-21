@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -13,8 +14,6 @@ from PIL import Image
 from auto_publishing import (
     AutoPublishingService,
     PublishingError,
-    automatic_product_title,
-    parse_publication_plan,
     valid_automatic_product_title,
 )
 
@@ -133,12 +132,40 @@ class AutoPublishingTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_parse_publication_plan_and_product_title(self) -> None:
-        caption, title = parse_publication_plan(self.index.plan_text)
-        self.assertEqual(caption, "Cozy winter unboxing! #SharkHood")
-        self.assertEqual(title, "Plush Shark Hood")
-        self.assertTrue(valid_automatic_product_title(title))
-        self.assertEqual(automatic_product_title("Plush Shark Hood!!! 🦈"), "Plush Shark Hood")
+    @patch("auto_publishing.review_plans")
+    def test_free_form_plan(self, review):
+        self.index.plan_text = "周末发布。Cozy! #winter\n商品短名 Shark Hood"
+        preview = self.service.preview(self.index, ["series_1"], review=False)["items"][0]
+        self.assertEqual(preview["reviewStatus"], "pending")
+        self.assertEqual(preview["caption"], "")
+        review.assert_not_called()
+        review.return_value = {"row1": {"caption": "Cozy! #winter", "productTitle": "Shark Hood"}}
+        item = self.service.preview(self.index, ["series_1"])["items"][0]
+        review.assert_called_once_with({"row1": {"plan": self.index.plan_text, "product": "1204-鲨鱼头套"}})
+        self.assertEqual(item["caption"], "Cozy! #winter")
+        self.assertEqual(item["productTitle"], "Shark Hood")
+        self.assertEqual(item["reviewStatus"], "ready")
+        self.assertEqual(item["plan"], self.index.plan_text)
+
+    @patch("auto_publishing.review_plans")
+    def test_structured_plan_needs_no_review(self, review):
+        item = self.service.preview(self.index, ["series_1"])["items"][0]
+        self.assertEqual(item["productTitle"], "Plush Shark Hood")
+        self.assertEqual(item["caption"], "Cozy winter unboxing! #SharkHood")
+        self.assertEqual(item["reviewStatus"], "ready")
+        review.assert_not_called()
+
+    @patch("auto_publishing.review_plans")
+    def test_unusable_review_never_pastes_raw_plan(self, review):
+        self.index.plan_text = "未整理的发布备注"
+        for response in ({}, {"row1": {"caption": "x" * 4001, "productTitle": "Bad!Title"}}):
+            review.return_value = response
+            item = self.service.preview(self.index, ["series_1"])["items"][0]
+            self.assertEqual((item["caption"], item["productTitle"], item["reviewStatus"]), ("", "", "failed"))
+        review.reset_mock()
+        self.index.plan_text = " "
+        self.assertEqual(self.service.preview(self.index, ["series_1"])["items"][0]["reviewStatus"], "missing")
+        review.assert_not_called()
         self.assertFalse(valid_automatic_product_title("Bad!Title"))
 
     def test_account_crud_and_photo_permissions(self) -> None:
@@ -170,7 +197,10 @@ class AutoPublishingTest(unittest.TestCase):
         self.service.delete_account(added["id"])
         self.assertEqual(self.service.list_settings()["settings"], [])
 
-    def test_preview_submit_and_worker_lifecycle(self) -> None:
+    @patch("auto_publishing.review_plans")
+    def test_preview_submit_and_worker_lifecycle(self, review) -> None:
+        self.index.plan_text = "Cozy winter unboxing! #SharkHood · Plush Shark Hood"
+        review.return_value = {"row1": {"caption": "Cozy winter unboxing! #SharkHood", "productTitle": "Plush Shark Hood"}}
         account = self.service.save_account(
             creator_id="cid_shop_1",
             auth_source="TIKTOK_SHOP_CREATOR",
@@ -194,7 +224,7 @@ class AutoPublishingTest(unittest.TestCase):
                     "seriesId": "series_1",
                     "caption": "Cozy winter unboxing! #SharkHood",
                     "productId": "pid_1",
-                    "productTitle": "",
+                    "productTitle": "Edited Shark Hood",
                     "isAiGenerated": True,
                     "music": {"id": "music_1", "title": "Song winter", "author": "Artist", "duration": "15"},
                     "scheduledAt": scheduled_iso,
@@ -203,7 +233,8 @@ class AutoPublishingTest(unittest.TestCase):
         }
         submitted = self.service.submit(self.index, payload)
         self.assertEqual(len(submitted["items"]), 1)
-        self.assertEqual(submitted["items"][0]["productTitle"], "Plush Shark Hood")
+        self.assertEqual(submitted["items"][0]["productTitle"], "Edited Shark Hood")
+        review.assert_called_once()
         # Idempotent replay returns same record
         replayed = self.service.submit(self.index, payload)
         self.assertEqual(replayed["items"][0]["id"], submitted["items"][0]["id"])

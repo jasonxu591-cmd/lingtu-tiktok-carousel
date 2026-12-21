@@ -1,0 +1,280 @@
+.sk-frame {
+  display: block;
+  background: #f7f3e9;
+  border-radius: 6px;
+  width: 100%;
+  user-select: none;
+}
+.sk-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+.sk-strip > * {
+  min-width: 0;
+  max-width: 60px;
+  flex: 1;
+}
+.sk-strip .sk-frame {
+  max-height: 104px;
+}
+.sk-strip span {
+  text-align: center;
+  color: var(--gray-600);
+}
+.detail-dialog.progress-draft-dialog:has(.sk-layout) {
+  width: min(72rem, 96vw);
+}
+.sk-content {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: var(--text-sm);
+}
+.sk-layout {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr) minmax(300px, 36%);
+  gap: 18px;
+  height: min(70dvh, 740px);
+}
+.sk-layout nav,
+.sk-props {
+  overflow-y: auto;
+  padding: 2px 6px 12px 2px;
+}
+.sk-layout nav button {
+  width: 100%;
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--gray-200);
+  padding: 5px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+.sk-layout nav button span {
+  padding: 15px 0;
+  color: var(--gray-600);
+}
+.sk-layout nav button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  background: var(--accent-50);
+}
+.sk-layout :focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.sk-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  background: var(--gray-50);
+  border-radius: 12px;
+  padding: 14px;
+  color: var(--gray-600);
+}
+.sk-stage > div {
+  display: flex;
+  justify-content: center;
+  min-height: 0;
+  width: 100%;
+  flex: 1;
+}
+.sk-stage .sk-frame {
+  touch-action: none;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  align-self: center;
+  background: transparent;
+}
+.sk-stage g {
+  cursor: grab;
+}
+.sk-stage g:active {
+  cursor: grabbing;
+}
+.sk-stage .sk-warn {
+  color: var(--orange-700);
+}
+.sk-tools,
+.sk-sliders {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-block: 10px;
+}
+.sk-tools input {
+  min-width: 0;
+  padding-inline: 8px;
+  border: 1px solid var(--gray-300);
+  border-radius: 6px;
+}
+.sk-sliders {
+  grid-template-columns: 1fr 1fr;
+  padding: 10px;
+  background: var(--gray-50);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.sk-sliders input {
+  display: block;
+  width: 100%;
+  accent-color: var(--color-accent);
+}
+.sk-props textarea {
+  margin: 4px 0 12px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.sk-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sk-toolbar span {
+  margin-right: auto;
+  color: var(--gray-600);
+}
+.sk-props summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+@media (max-width: 760px) {
+  .sk-layout {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+  .sk-layout nav {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 0;
+  }
+  .sk-layout nav button {
+    flex: none;
+    width: 64px;
+    font-size: 12px;
+  }
+  .sk-stage {
+    height: 52dvh;
+  }
+  .sk-props {
+    overflow: visible;
+  }
+}
+.sk-stage .sk-role {
+  color: var(--gray-900);
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.sk-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 10px;
+}
+.sk-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sk-row input[type="color"] {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.sk-props details {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--gray-200);
+  margin-bottom: 8px;
+}
+.sk-props details input:not([type]) {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--gray-200);
+  border-radius: 6px;
+  margin: 4px 0 8px;
+}
+.sk-report {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  background: var(--gray-50);
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+.sk-report button {
+  text-align: left;
+  font-size: 13px;
+  white-space: normal;
+}
+.sk-report button:hover {
+  color: var(--color-accent);
+}
+.sk-toolbar button[aria-pressed="true"],
+.sk-row button[aria-pressed="true"] {
+  color: var(--color-accent);
+  border-color: currentColor;
+}
+.sk-stage .sk-warn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.sk-compare {
+  gap: 8px;
+  padding: 42px 8px 54px;
+}
+.sk-compare > section,
+.sk-compare > .large-image {
+  position: relative;
+  width: calc(50% - 4px);
+  height: 100%;
+  min-width: 0;
+}
+.sk-compare > section {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+}
+.sk-compare > section > span {
+  position: absolute;
+  top: -30px;
+  font-size: 13px;
+}
+.sk-compare > section > img,
+.sk-compare .sk-frame {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: transparent;
+}
+.sk-compare-controls {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.sk-compare-controls small {
+  color: var(--gray-600);
+}
+.sk-compare-controls .outline-btn,
+.sk-row .outline-btn {
+  font-size: 13px;
+  min-height: 30px;
+  padding: 4px 9px;
+}
+.sk-sharing {
+  margin-block: 10px;
+}

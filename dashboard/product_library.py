@@ -16,7 +16,6 @@ from urllib.parse import unquote, urlsplit
 
 
 INDEX = "AI参考图/素材索引.json"
-MERCHANT_DOCUMENT = "来源素材/商家分享/产品文档.md"
 ARCHIVED = {"archived", "superseded", "已归档", "已替换"}
 HIDDEN_MODES = {"archive_only", "仅归档", "仅预览", "选图预览"}
 IMAGE_MEDIA_TYPES = {
@@ -94,6 +93,15 @@ def catalog_sections(folder: Path) -> dict[str, str]:
     return {heading.strip(): content.strip() for heading, content in zip(headings[1::2], headings[2::2])}
 
 
+def product_description(folder: Path, catalog: dict[str, str]) -> str:
+    for _, enclosed, plain in MARKDOWN_LINK.findall(catalog.get("从哪开始", "")):
+        relative = unquote(enclosed or plain)
+        if re.fullmatch(r"来源素材/[^/]+/产品文档\.md", relative):
+            if document := local_file(folder, relative):
+                return document.read_bytes().decode("utf-8")
+    return catalog.get("确认与待确认", "")
+
+
 def fact_text(value) -> str:
     if isinstance(value, dict):
         if note := text(value.get("note")):
@@ -112,6 +120,23 @@ def confirmed_items(value) -> list[dict]:
     return [{"title": key, "detail": detail} for key, entry in value.items() if (detail := fact_text(entry))]
 
 
+def product_type(value) -> str:
+    return "digital" if text(value).lower() in {"digital", "virtual", "software"} else "physical"
+
+
+def brand_profile(value) -> dict | None:
+    if not isinstance(value, dict):
+        return None
+    profile = {
+        "display_name_en": text(value.get("display_name_en")),
+        "display_name_zh": text(value.get("display_name_zh")),
+        "website": text(value.get("website")),
+        "category": text(value.get("category")),
+        "brand_colors": strings(value.get("brand_colors")),
+    }
+    return profile if any(profile.values()) else None
+
+
 def asset_details(folder: Path, row: dict) -> dict:
     relative = row["path"]
     name = Path(relative).name
@@ -128,6 +153,10 @@ def asset_details(folder: Path, row: dict) -> dict:
         "color": text(row.get("color")),
         "view": text(row.get("view")),
         "mode": text(row.get("use_mode")),
+        "render_policy": text(row.get("render_policy")),
+        "feature": text(row.get("feature")),
+        "platform": text(row.get("platform")),
+        "asset_kind": text(row.get("asset_kind")),
         "note": text(row.get("note")),
         "features": strings(row.get("features")),
         "limitations": strings(row.get("limitations")),
@@ -147,13 +176,15 @@ def read_products(root: Path) -> list[dict]:
     for folder in sorted(library.iterdir()):
         if folder.name.startswith(".") or not folder.is_dir() or folder.is_symlink():
             continue
-        result = {"id": folder.name, "assets": [], "routes": [], "pending": [],
+        result = {"id": folder.name, "product_type": "physical", "brand_profile": None,
+                  "assets": [], "routes": [], "pending": [],
                   "confirmed": [], "description": "", "reshoot": ""}
         try:
             data = read_index(folder)
             catalog = catalog_sections(folder)
-            merchant_document = local_file(folder, MERCHANT_DOCUMENT)
             result.update(
+                product_type=product_type(data.get("product_type")),
+                brand_profile=brand_profile(data.get("brand_profile")),
                 assets=[asset_details(folder, row) for row in indexed_assets(data)],
                 routes=[
                     {"page": text(route.get("page")), "color": text(route.get("color")),
@@ -163,8 +194,7 @@ def read_products(root: Path) -> list[dict]:
                 ],
                 pending=pending_items(data.get("pending")),
                 confirmed=confirmed_items(data.get("confirmed")),
-                description=(merchant_document.read_bytes().decode("utf-8") if merchant_document
-                             else catalog.get("确认与待确认", "")),
+                description=product_description(folder, catalog),
                 reshoot=catalog.get("后续可补拍", ""),
             )
         except (OSError, RuntimeError, ValueError):

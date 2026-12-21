@@ -23,14 +23,6 @@
   color: var(--color-accent);
 }
 
-.onboarding-dialog {
-  width: min(760px, 94vw);
-}
-.onboarding-dialog-body {
-  padding: 18px 22px 22px;
-  overflow-y: auto;
-  max-height: calc(93svh - 76px);
-}
 .onboarding-card {
   max-width: 820px;
   margin: 12px auto 0;

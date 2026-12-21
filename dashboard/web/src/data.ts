@@ -7,11 +7,19 @@ export interface Page {
   submissionError?: string
   image: boolean
   imageModel?: string
+  chargedCredits?: string
   imageEdited?: boolean
   feedback?: string
 }
-export type DraftPage = string | { purpose: string; visual: string; copy: string; references: string; patternRole?: string }
+export type SketchLayer = [keyof typeof import("./sketchShapes.json"), string, number, number, number, number, import("./ProductModel").Snapshot?]
+export type LayerDetail = { art?:string; flip?:boolean; color?:string; locked?:boolean; depth?:string; view?:string;
+  action?:string; target?:number; panel?:number; custom?:string[] }
+export type Panel = [number,number,number,number,string]
+export type Scene = Partial<Record<"room"|"light"|"cast"|"wardrobe"|"props"|"product",string>>
+export type Sketch = { camera?:string; panels?:Panel[]; details?:LayerDetail[]; ratio: string; layers: SketchLayer[]; textBox: [number, number, number, number] }
+export type DraftPage = string | { dependsOn?: number[]; waitOnly?: number[]; sketch?: Sketch; purpose: string; visual: string; copy: string; references: string; patternRole?: string }
 export interface PlanningDraft {
+  scene?:Scene
   theme: string
   cover: string
   pages: DraftPage[]
@@ -19,6 +27,7 @@ export interface PlanningDraft {
 }
 
 export interface Series {
+  seriesId?: string
   id: string
   batchId: string | null
   product: string
@@ -36,8 +45,12 @@ export interface Series {
   summary?: string
   label?: string
   draft?: PlanningDraft & { seriesId: string }
+  hasStoryboard?: boolean
   draftVersion?: string
-  planningInput?: { started?: boolean; seriesId: string; gridId: string; cell: number; idea: string; reference: string; caption?: string }
+  planningInput?: { started?: boolean; seriesId: string; idea: string } & (
+    | { kind?: "cover"; gridId: string; cell: number; reference: string; caption?: string }
+    | { kind: "remake"; url: string }
+  )
   publication: boolean
   folder: boolean
   trashable: boolean
@@ -50,6 +63,7 @@ export interface Batch {
   target: number
   createdAt?: string
   updatedAt: string
+  remakeHidden?: boolean
   seriesIds: string[]
 }
 export interface Board {
@@ -83,7 +97,7 @@ export const seriesLabel: Record<SeriesStatus, string> = {
 }
 
 export const progressLabel: Record<ProgressStage, string> = {
-  pending: "待策划",
+  pending: "待接手",
   planned: "待生成",
   planning: "策划中",
   generating: "生成中",

@@ -3,8 +3,11 @@ import { ChevronDown, ImageIcon, Trash2, Workflow } from "lucide-react"
 import { CardSelectionButton } from "./CardSelectionButton"
 import { CoverDetailDialog } from "./CoverDetailDialog"
 import { coverPreviewUrl, imageUrl, pageLabel, productName, progressLabel, progressStage, seriesProgressLabel, type Board, type PlanningDraft, type Series } from "./data"
+import { post,type Check } from "./SketchArt"
+import { Strip, Storyboard } from "./Storyboard"
 import { Select } from "./Select"
-import { QuickRemakePromptButton, type GuideView } from "./OnboardingGuide"
+import { planningText } from "./AgentTask"
+import { GuideButton, type GuideView } from "./OnboardingGuide"
 import { PlanningQueue } from "./PlanningQueue"
 import "./select.css"
 import "./progress.css"
@@ -15,11 +18,10 @@ interface Props {
   onBoardChange: (board: Board) => void
   onSuccess: (message: string, tone?: "success" | "warning") => void
   onNavigate: (view: GuideView) => void
-  onOpenGuide: () => void
-  initialBatchId?: string
+  batches: Board["batches"]
 }
 
-const filters = ["pending", "planning", "planned", "generating", "review"] as const
+const filters = ["all", "planning", "planned", "generating", "review"] as const
 type ActiveStage = (typeof filters)[number]
 
 async function updatePlanning(path: string, input: object): Promise<Board> {
@@ -35,15 +37,17 @@ async function updatePlanning(path: string, input: object): Promise<Board> {
 
 const productFilterKey = "lingtu.progress.selectedProducts"
 
-export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigate, onOpenGuide, initialBatchId }: Props) {
+export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigate, batches }: Props) {
   const activeSeries = series.filter((item) => progressStage(item) !== "delivered")
-  const [filter, setFilter] = useState<ActiveStage>(() => {
-    if (initialBatchId) return "pending"
-    const stages = new Set(series.map(progressStage))
-    return filters.find((stage) => stages.has(stage)) ?? "pending"
-  })
+  const [filter, setFilter] = useState<ActiveStage>("all")
+  const [source, setSource] = useState("")
+  const byBatch = new Map(batches.map(batch => [batch.id, batch]))
+  function origin(item: Series) {
+    if (item.batchId?.startsWith("cover-")) return "灵感创作"
+    if (item.batchId?.startsWith("remake-") || byBatch.get(item.batchId ?? "")?.source) return "爆款复刻"
+    return "其他"
+  }
   const [selectedProducts, setSelectedProducts] = useState<string[]>(() => {
-    if (initialBatchId) return []
     try {
       const stored: unknown = JSON.parse(localStorage.getItem(productFilterKey) ?? "[]")
       return Array.isArray(stored) ? stored.filter((product): product is string => typeof product === "string") : []
@@ -65,21 +69,22 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
   const dates = [...new Set(productMatches.map((item) => item.date))].filter(Boolean).sort().reverse()
   const filterDate = dates.includes(date) ? date : ""
   const matching = productMatches
-    .filter((item) => !filterDate || item.date === filterDate)
+    .filter((item) => (!filterDate || item.date === filterDate) && (!source || origin(item) === source))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  const byStage: Record<ActiveStage, Series[]> = { pending: [], planning: [], planned: [], generating: [], review: [] }
+  const byStage: Record<ActiveStage, Series[]> = { all: matching, planning: [], planned: [], generating: [], review: [] }
   for (const item of matching) {
     const stage = progressStage(item)
-    if (stage !== "delivered") byStage[stage].push(item)
+    if (stage !== "delivered" && stage !== "pending") byStage[stage].push(item)
   }
   const results = byStage[filter]
-  const planningQueue = filter === "pending" || filter === "planning"
+  const planningQueue = filter === "planning"
   const selectable = results.filter(canRemove)
   const selected = selectable.filter((item) => selectedIds?.has(item.id))
+  const waiting = selected.filter(item => progressStage(item) === "pending" && item.planningInput)
   const draftsToGenerate = selected.filter((item) => item.batchId && item.draft)
   const allSelected = selectable.length > 0 && selected.length === selectable.length
   const openDraft = activeSeries.find((item) => item.id === draftId && item.draft)
-  const hasFilters = Boolean(activeProducts.length || filterDate)
+  const hasFilters = Boolean(activeProducts.length || filterDate || source)
 
   function changeProducts(products: string[]) {
     setSelectedProducts(products)
@@ -93,6 +98,7 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
   }
 
   function reset() {
+    setSource("")
     changeProducts([])
     setDate("")
   }
@@ -146,25 +152,42 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
       await navigator.clipboard.writeText(text)
       onSuccess(`已复制 ${count} 套的${label}指令，粘贴到 Agent 对话即可开始`)
     } catch {
-      setManualCopy({ label, text })
+      setManualCopy({ label: label + "指令", text })
+    }
+  }
+
+  async function copyLocation() {
+    const text = selected.map(item => {
+      const id = item.seriesId ?? item.draft?.seriesId ?? item.planningInput?.seriesId
+      return [item.name, item.batchId, id].filter(Boolean).join(" / ")
+    }).join("\n")
+    try {
+      await navigator.clipboard.writeText(text)
+      onSuccess("已复制")
+    } catch {
+      setManualCopy({ label: "定位信息", text })
     }
   }
 
   async function copyGeneration(items: Series[]) {
+    for(const item of items){
+      if(!item.draft?.pages.some(p=>typeof p!=="string"&&p.sketch))continue
+      try{
+        const report=await post<Check[]>("check",JSON.stringify(item.draft))
+        const issue=report.findIndex(v=>v.errors.length)
+        if(issue>=0){onSuccess(item.name+" 第 "+(issue+1)+" 页 · "+report[issue].errors[0],"warning");return}
+      }catch{onSuccess("分镜检查暂时不可用，请检查工作台服务","warning");return}
+    }
     await copyInstruction("生成", [
       `请使用本项目的 .agents/skills/lingtu-content-inspiration/SKILL.md，按已保存的策划生成以下 ${items.length} 套图文。`,
-      "只处理列出的系列。读取原批次最新草案和商品素材。已有已选封面的系列，用无字切片作构图参考并重生成清晰首图。首图有商品时按最新商品资料和对应实拍重绘商品；无商品时不传商品资料或图片。按每张新首图的构图和留白重新排字，质检后直接续写。按已保存的页序、画面、文案和参考素材准备生图提示词，沿用原档案提交或续跑。",
+      "只处理列出的系列。读取原批次最新草案和商品素材，按项目分镜指南核对无字参考、动作接触、跨页设定和留白，使用共用排字，逐页记录分镜偏差。爆款复刻系列按原案例与已审核草案生成首图。已选封面的系列，重生成清晰首图。有 sketch 的页面以最新草图为准，按保存的画幅和文字框生成，原切片仅参考场景风格，无草图时沿用原构图。首图有商品时按最新商品资料和对应实拍重绘商品；无商品时不传商品资料或图片。有草图时沿用已保存的文字框，无草图时按新首图留白排字。按草案 dependsOn 和 waitOnly 执行 remake_v2 的 schedule，独立页与已选封面一起提交，每页验收后立即调度新就绪页，恢复已有任务避免重提。按已保存的页序、画面、文案和参考素材准备生图提示词，沿用原档案提交或续跑。",
       ...items.map((item) =>
         `- 批次 ${item.batchId} / 系列 ${item.draft?.seriesId}：${item.name} · ${item.product}`),
     ], items.length)
   }
 
   async function copyPlanning(items: Series[]) {
-    await copyInstruction("策划", [
-      `请使用本项目的 .agents/skills/lingtu-remake-planning/SKILL.md，为以下 ${items.length} 套已选封面编写逐页策划。`,
-      "只接手列出的批次和系列，匹配少量合适的范式，写回原档案后停在待生成。",
-      ...items.map((item) => `- 批次 ${item.batchId} / 系列 ${item.planningInput?.seriesId}：${item.name} · ${item.product}`),
-    ], items.length)
+    await copyInstruction(items.every(item => item.planningInput?.kind === "remake") ? "复刻" : "策划", [planningText(items)], items.length)
   }
 
   function completeDelete(items: Series[], board: Board, failures: Record<string, string>) {
@@ -184,7 +207,7 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
   }
 
   return (
-    <section className="progress" aria-label="生成进度">
+    <section className="progress" aria-label="任务中心">
       <div className="sticky-controls">
         <div className="progress-toolbar">
           <div className="tabs progress-filters" role="group" aria-label="图文状态筛选">
@@ -196,13 +219,18 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
                     if (filter !== id) resetResults()
                     setFilter(id)
                   }}>
-                  {progressLabel[id]}
+                  {id === "all" ? "全部" : progressLabel[id]}
                   {count > 0 && <span className="progress-filter-count">{count}</span>}
                 </button>
               )
             })}
           </div>
           <div className="progress-tools">
+            <div className="progress-date-filter">
+              <Select label="任务来源" value={source}
+                options={["", "灵感创作", "爆款复刻", "其他"].map(value => ({ value, label: value || "全部来源" }))}
+                onChange={value => { setSource(value); resetResults() }} />
+            </div>
             {products.length > 0 && (
               <ProductFilter products={products} selected={activeProducts} onChange={changeProducts} />
             )}
@@ -225,10 +253,18 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
                 onClick={() => setSelectedIds(new Set(allSelected ? [] : selectable.map((item) => item.id)))}>
                 {allSelected ? "取消全选" : "全选"}
               </button>
-              {filter === "planned" && selectable.some((item) => item.draft) && (
+              {selected.some(item => progressStage(item) === "review") && (
+                <button type="button" className="outline-btn progress-primary"
+                  onClick={() => void copyLocation()}>复制</button>
+              )}
+              {waiting.length > 0 && (
+                <button type="button" className="outline-btn progress-primary"
+                  onClick={() => void copyPlanning(waiting)}>复制待接手指令（{waiting.length}）</button>
+              )}
+              {draftsToGenerate.length > 0 && (
                 <button type="button" className="outline-btn progress-primary" disabled={!draftsToGenerate.length}
                   onClick={() => void copyGeneration(draftsToGenerate)}>
-                  复制指令
+                  复制生成指令（{draftsToGenerate.length}）
                 </button>
               )}
               <button type="button" className="outline-btn selection-trash" disabled={deleting || !selected.length}
@@ -239,18 +275,19 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
         )}
       </div>
       {planningQueue ? (
-        <PlanningQueue key={JSON.stringify([filter, activeProducts, filterDate])} series={results} stage={filter}
-          initialBatchId={filter === "pending" ? initialBatchId : undefined} deleting={deleting}
+        <PlanningQueue key={JSON.stringify([filter, activeProducts, filterDate, source])} series={results} stage={filter}
+          origin={origin} deleting={deleting}
           hasAnyActive={activeSeries.length > 0} hasFilters={hasFilters}
-          onNavigate={onNavigate} onNotify={onSuccess}
+          onNavigate={onNavigate}
           onCopy={(items) => void copyPlanning(items)} onRemove={confirmDelete} />
       ) : results.length ? (
         <div className="progress-list">
           {results.map((item) => (
-            <SeriesCard key={item.id} series={item}
+            <SeriesCard key={item.id} series={item} origin={origin(item)}
               selected={selectedIds && canRemove(item) ? selectedIds.has(item.id) : undefined}
               onSelect={() => {
                 if (selectedIds && canRemove(item)) toggleSelected(item.id)
+                else if (progressStage(item) === "pending") void copyPlanning([item])
                 else if (item.draft) setDraftId(item.id)
                 else onSelect(item.id)
               }}
@@ -263,20 +300,17 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
         <div className="empty">
           <Workflow size={32} />
           <h2>{activeSeries.length && hasFilters ? "暂无符合筛选条件的图文"
-            : `暂无${progressLabel[filter]}的图文`}</h2>
+            : filter === "all" ? "暂无进行中的任务" : `暂无${progressLabel[filter]}的图文`}</h2>
           {!activeSeries.length && (
             <>
               <p className="empty-hint">
-                在「封面策划」挑好封面加入待策划，或者直接把 TikTok 案例链接发给 Agent 开始复刻，进度会自动同步到这里。
+                从创作中心复制指令，发给 Agent 后在这里跟进任务。
               </p>
               <div className="empty-actions">
-                <button type="button" className="onboarding-primary-btn" onClick={() => onNavigate("cover-planning")}>
-                  去封面策划挑图
+                <button type="button" className="onboarding-primary-btn" onClick={() => onNavigate("creation-center")}>
+                  去创作中心
                 </button>
-                <QuickRemakePromptButton onNotify={onSuccess} />
-                <button type="button" className="outline-btn" onClick={onOpenGuide}>
-                  查看上手指南
-                </button>
+                <GuideButton variant="text" />
               </div>
             </>
           )}
@@ -297,10 +331,10 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
       {openDraft && !manualCopy && <PlanningDraftDialog key={openDraft.id} series={openDraft}
         onClose={() => setDraftId(null)} onBoardChange={onBoardChange} onSuccess={onSuccess}
         onCopyGeneration={() => copyGeneration([openDraft])} />}
-      {manualCopy && <CoverDetailDialog title={`手动复制${manualCopy.label}指令`} closeLabel="关闭手动复制"
+      {manualCopy && <CoverDetailDialog title={`手动复制${manualCopy.label}`} closeLabel="关闭手动复制"
         onClose={() => setManualCopy(null)}>
         <div className="cover-prompt inspiration-content">
-          <textarea aria-label={`${manualCopy.label}指令`} rows={Math.min(12, manualCopy.text.split("\n").length + 2)}
+          <textarea aria-label={`${manualCopy.label}`} rows={Math.min(12, manualCopy.text.split("\n").length + 2)}
             readOnly value={manualCopy.text} onFocus={(event) => event.currentTarget.select()} />
         </div>
       </CoverDetailDialog>}
@@ -346,13 +380,19 @@ function PlanningDraftDialog({ series, onClose, onBoardChange, onSuccess, onCopy
   }
 
   if (!content || !draft) return null
+  if (stage === "planned" && draft.pages.every(page => typeof page !== "string")) {
+    return <Storyboard series={series} onClose={onClose} update={updatePlanning}
+      onBoardChange={onBoardChange} onCopyGeneration={onCopyGeneration}
+      reference={planningInput && planningInput.kind !== "remake" ? coverPreviewUrl(planningInput.gridId, planningInput.cell) : undefined} />
+  }
 
   return (
     <CoverDetailDialog title={series.name} subtitle={`${productName(series.product)} · ${seriesProgressLabel(series)}`}
       closeLabel="关闭策划草案" className="progress-draft-dialog" onClose={onClose}>
       <form className="progress-draft-content" onSubmit={(event) => { event.preventDefault(); void save() }}>
         <div className="progress-draft-overview">
-          {planningInput && <img className="progress-draft-cover"
+          {planningInput?.kind === "remake" && <a href={planningInput.url} target="_blank" rel="noreferrer">查看原案例</a>}
+          {planningInput && planningInput.kind !== "remake" && <img className="progress-draft-cover"
             src={coverPreviewUrl(planningInput.gridId, planningInput.cell)} alt="封面" />}
           <div className="progress-draft-summary">
             {(["theme", "cover"] as const).map((key) => (
@@ -403,7 +443,7 @@ function PlanningDraftDialog({ series, onClose, onBoardChange, onSuccess, onCopy
             <button type="submit" className="outline-btn progress-primary" disabled={saving}>{saving ? "正在保存…" : "保存策划"}</button>
           </> : <>
             <button type="button" className="outline-btn" onClick={() => { setEdit(draft); setVersion(series.draftVersion) }}>编辑策划</button>
-            <button type="button" className="outline-btn progress-primary" onClick={() => void onCopyGeneration()}>复制指令</button>
+            <button type="button" className="outline-btn progress-primary" onClick={() => void onCopyGeneration()}>复制生成指令</button>
           </>}
         </div>
       </form>
@@ -477,8 +517,9 @@ function ProductFilter({ products, selected, onChange }: {
   )
 }
 
-function SeriesCard({ series, selected, onSelect, onToggleSelected, onRemove, deleting }: {
+function SeriesCard({ series, origin, selected, onSelect, onToggleSelected, onRemove, deleting }: {
   series: Series
+  origin: string
   selected?: boolean
   onSelect: () => void
   onToggleSelected?: () => void
@@ -488,7 +529,7 @@ function SeriesCard({ series, selected, onSelect, onToggleSelected, onRemove, de
   const { pages } = series
   const cover = pages.find((page) => page.image)
   const input = series.planningInput
-  const thumbnail = cover ? imageUrl(series, cover, true) : input && coverPreviewUrl(input.gridId, input.cell, true)
+  const thumbnail = cover ? imageUrl(series, cover, true) : input && input.kind !== "remake" && coverPreviewUrl(input.gridId, input.cell, true)
   const generated = pages.filter((page) => page.image).length
   const problem = pages.find(page => page.submissionError)
   const pendingLabels = (["rate_limited", "waiting", "unconfirmed"] as const).map(status => {
@@ -499,27 +540,24 @@ function SeriesCard({ series, selected, onSelect, onToggleSelected, onRemove, de
   const feedback = pages.filter((page) => page.feedback).length
   const stage = progressStage(series)
   const draft = stage === "planned" ? series.draft : undefined
+  const visual = draft?.pages.some(page => typeof page !== "string" && page.sketch)
 
   return (
-    <article className="progress-card" data-selected={selected} data-draft={Boolean(series.draft && !thumbnail)}>
+    <article className="progress-card" data-selected={selected} data-draft={Boolean(series.draft && (!thumbnail || visual))}>
       <button type="button" className="progress-card-button" onClick={onSelect} aria-pressed={selected}>
-        {(!series.draft || thumbnail) && <span className="progress-thumb">
+        {!visual && (!series.draft || thumbnail) && <span className="progress-thumb">
           {thumbnail ? <img loading="lazy" decoding="async" src={thumbnail} alt="" /> : <ImageIcon size={19} aria-hidden="true" />}
         </span>}
         <span className="progress-card-info">
           {draft ? (
             <>
               <strong>{draft.theme}</strong>
+              {visual && <Strip pages={draft.pages} />}
               <span className="progress-card-cover">{draft.cover}</span>
             </>
           ) : (
             <>
-              <span className="sr-only">{seriesProgressLabel(series)}</span>
               <strong>{series.name}</strong>
-              <span className="progress-card-meta">
-                <small>{productName(series.product)}</small>
-                {(input || series.draft) && <small>{seriesProgressLabel(series)}</small>}
-              </span>
               {series.summary && <span className="progress-card-summary">{series.summary}</span>}
               {stage === "generating" && <small>出图 {generated}/{pages.length}{issues > 0 && ` · ${issues} 页需处理`}</small>}
               {problem && <small className="attention-note">第 {problem.number} 页 · {pageLabel[problem.status]} · {problem.submissionError}</small>}
@@ -527,6 +565,11 @@ function SeriesCard({ series, selected, onSelect, onToggleSelected, onRemove, de
               {feedback > 0 && <small className="attention-note">{feedback} 页有修改意见</small>}
             </>
           )}
+          <span className="progress-card-meta">
+            <small>{productName(series.product)}</small>
+            <small>{origin} · {seriesProgressLabel(series)}</small>
+          </span>
+          {stage === "pending" && selected === undefined && <small className="task-copy">重新复制指令</small>}
         </span>
       </button>
       {onToggleSelected && (

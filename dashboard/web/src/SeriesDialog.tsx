@@ -1,3 +1,7 @@
+import useSWR from "swr"
+import { Frame } from "./Storyboard"
+import { Favorite } from "./SketchArt"
+import type { PlanningDraft } from "./data"
 import { useEffect, useRef, useState } from "react"
 import {
   Check,
@@ -24,6 +28,9 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
   onBoardChange: (board: Board) => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const [compare,setCompare]=useState<"off"|"draft"|"source">("off")
+  const {data:draft}=useSWR<PlanningDraft>(series.hasStoryboard?"/api/storyboard/draft/"+series.id:null,async (url:string)=>(await fetch(url)).json())
+  const [archiveError,setArchiveError]=useState("")
   const [index, setIndex] = useState(0)
   const [tab, setTab] = useState<"pages" | "plan">("pages")
   const [plan, setPlan] = useState<Publication | null>(null)
@@ -41,6 +48,10 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
   const pages = series.pages
   const active = Math.min(index, Math.max(0, pages.length - 1))
   const current = pages[active]
+  const planPage=draft?.pages[(current?.number??1)-1]
+  const sketchPage=planPage&&typeof planPage!=="string"&&planPage.sketch?planPage:null
+  const comparing=sketchPage&&compare!=="off"&&current?.image
+  const archive="/api/storyboard/archive/"+series.id+"/"+current?.number+"?v="+encodeURIComponent(series.updatedAt)
   const stage = progressStage(series)
   const canReview = stage === "review" && Boolean(series.reviewToken)
   const [broken, setBroken] = useState("")
@@ -223,7 +234,12 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
           </button>
         </header>
         <div className="dialog-body">
-          <div className="viewer">
+          <div className={comparing?"viewer sk-compare":"viewer"}>
+            {comparing&&<section>
+              <span>{compare==="draft"?"当前分镜预览":"当时提交的无字图"}</span>
+              {compare==="draft"?<Frame key={active} page={sketchPage} large/>:
+                archiveError===archive?<p>没有可核对的原始分镜</p>:<img src={archive} alt="提交时的无字参考" onError={()=>setArchiveError(archive)}/>}
+            </section>}
             {full && broken !== full ? (
               <img
                 src={full}
@@ -240,12 +256,13 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
                 <p>{full ? "图片暂不可用" : current ? pageLabel[current.status] : "正在准备逐页计划"}</p>
               </div>
             )}
-            {full && broken !== full && (
+            {!comparing && full && broken !== full && (
               <div className="viewer-toolbar" style={{
                 left: imageRatio ? `clamp(14px, calc((100cqw - 100cqh * ${imageRatio}) / 2 + 8px), 33cqw)` : undefined,
               }}>
                 <span className="viewer-model">
                   {current.imageModel || current.imageEdited ? `${modelLabel} · ${imageModel}` : "生图模型未记录"}
+                  {current.chargedCredits != null && ` · 本图实扣 ${current.chargedCredits} 算力`}
                 </span>
                 <button type="button" className="viewer-copy"
                   aria-label={`复制第 ${current.number} 页图片地址`} onClick={copyImageAddress}>
@@ -290,6 +307,15 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
                       {displayTime(series.updatedAt) && "更新于 " + displayTime(series.updatedAt)}
                     </small>
                   </div>
+                  {draft&&sketchPage&&current.image&&<div className="sk-compare-controls">
+                    <div className="sk-row">
+                      <button className="outline-btn" aria-pressed={compare==="draft"} onClick={()=>setCompare(compare==="draft"?"off":"draft")}>对照分镜</button>
+                      <button className="outline-btn" aria-pressed={compare==="source"} onClick={()=>setCompare(compare==="source"?"off":"source")}>实际参考图</button>
+                      <Favorite draft={draft} product={series.product}/>
+                    </div>
+                    {comparing&&<><strong>{sketchPage.patternRole||sketchPage.purpose}</strong>
+                      <p>{sketchPage.visual}</p><small>核对主体位置、商品状态、动作接触和文字留白</small></>}
+                  </div>}
                   {current?.submissionError && (
                     <p className="action-error attention-message" role="status">第 {current.number} 页 · {current.submissionError}</p>
                   )}
@@ -342,6 +368,8 @@ export function SeriesDialog({ series, source, onClose, onBoardChange }: {
                               <textarea rows={2} maxLength={2000} value={note} disabled={saving}
                                 onChange={(event) => setNote(event.target.value)} autoFocus />
                             </label>
+                            {sketchPage&&<div className="sk-row">{["构图","商品","姿态","连续性","文案"].map(reason=>
+                              <button key={reason} type="button" className="outline-btn" onClick={()=>setNote("【"+reason+"】"+note.replace(/^【[^】]+】/,"").slice(0,1980))}>{reason}</button>)}</div>}
                             <div className="review-buttons">
                               <button type="submit" className="outline-btn review-primary" disabled={saving || !note.trim()}>
                                 {saving ? "正在保存…" : "保存意见"}

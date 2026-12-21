@@ -20,7 +20,7 @@ export function CoverDetailDialog({ title, subtitle, onClose, children, closeLab
   useLayoutEffect(() => {
     const dialog = ref.current!
     const trigger = document.activeElement
-    pointerTrigger.current = trigger instanceof HTMLElement && trigger.matches(".cover-card:not(:focus-visible)")
+    pointerTrigger.current = trigger instanceof HTMLElement && trigger.matches(":is(.cover-card, .remake-case button):not(:focus-visible)")
       ? trigger
       : null
     dialog.showModal()

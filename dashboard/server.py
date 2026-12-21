@@ -33,9 +33,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from auto_publishing import AutoPublishingService, PublishingError
 from cli_status import read_cli_authorizations, read_cli_status
 import cover_planning
-from track import normalize_draft
-from image_models import ImageModelCatalog, model_settings, save_model, selected_model
+from release_update import create_update_check
+import remake_previews
+from track import normalize_draft, register_remake
+from image_models import ImageModelCatalog, PriceTier, model_settings, save_model, selected_spec
 from indexer import Index, ReviewConflict
+import product_models
+import storyboard
+import storyboard_library
 from product_library import IMAGE_MEDIA_TYPES, find_image, read_products, trash_asset
 
 
@@ -83,12 +88,24 @@ class ProductTrash(BaseModel):
 
 
 class ImageModelEdit(BaseModel):
+    quality: Optional[str] = None
+    priceTier: PriceTier
     model: str = Field(min_length=1, max_length=100)
 
 
 class CoverPlanningRequest(BaseModel):
     product: str = Field(min_length=1, max_length=255)
     idea: str = Field(default="", max_length=4000)
+
+
+class PreviewRequest(BaseModel):
+    source: str = Field(min_length=1, max_length=2048)
+
+
+class RemakeRequest(CoverPlanningRequest):
+    requestId: str = Field(pattern=r"^[0-9a-f]{32}$")
+    source: str = Field(min_length=1, max_length=2048)
+    count: int = Field(ge=1, le=100, strict=True)
 
 
 class CoverPlanningCells(BaseModel):
@@ -99,7 +116,6 @@ class CoverPlanningEntry(CoverPlanningRequest, CoverPlanningCells):
     pass
 
 
-
 class AutoPublishingAccountInput(BaseModel):
     creatorId: str = Field(min_length=1, max_length=64)
     authSource: Literal["TIKTOK_SHOP_CREATOR", "TIKTOK_BUSINESS_ACCOUNT_API"]
@@ -107,6 +123,7 @@ class AutoPublishingAccountInput(BaseModel):
 
 
 class AutoPublishingPreviewInput(BaseModel):
+    review: bool = True
     seriesIds: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(min_length=1, max_length=50)
 
 
@@ -121,7 +138,7 @@ class AutoPublishingTaskInput(BaseModel):
     seriesId: str = Field(min_length=1, max_length=64)
     caption: str = Field(min_length=1, max_length=4000)
     productId: str = Field(min_length=1, max_length=128)
-    productTitle: str = Field(default="", max_length=30)
+    productTitle: str = Field(min_length=1, max_length=30)
     isAiGenerated: bool = True
     music: Optional[AutoPublishingMusicInput] = None
     scheduledAt: Optional[str] = None
@@ -136,7 +153,7 @@ class AutoPublishingSubmitInput(BaseModel):
 def render_thumbnail(source: Path, cache: Path) -> Path:
     stat = source.stat()
     # A replacement at the same path must get a fresh preview after a rework.
-    key = hashlib.sha256(os.fsencode(source) + f"|{stat.st_mtime_ns}|{stat.st_size}".encode()).hexdigest()
+    key = hashlib.sha256(os.fsencode(source) + f"|{stat.st_mtime_ns}|{stat.st_size}|alpha".encode()).hexdigest()
     target = cache / (key + ".webp")
     if target.is_file():
         return target
@@ -145,10 +162,12 @@ def render_thumbnail(source: Path, cache: Path) -> Path:
         original.draft("RGB", (540, 720))
         picture = ImageOps.exif_transpose(original)
         picture.thumbnail((540, 720), Image.Resampling.LANCZOS)
+        has_alpha = "A" in picture.getbands() or (picture.mode == "P" and "transparency" in picture.info)
+        mode = "RGBA" if has_alpha else "RGB"
         with tempfile.NamedTemporaryFile(dir=cache, delete=False) as temporary:
             name = temporary.name
         try:
-            picture.convert("RGB").save(name, format="WEBP", quality=82)
+            picture.convert(mode).save(name, format="WEBP", quality=82)
             os.replace(name, target)
         finally:
             Path(name).unlink(missing_ok=True)
@@ -200,6 +219,7 @@ def copy_folder_paths(paths: list[Path]) -> None:
 
 def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only: bool = False) -> FastAPI:
     index = Index(root)
+    previews = remake_previews.Previews(root)
     cache = root / ".dashboard" / "thumbs"
     product_writer = Lock()
     image_model_catalog = ImageModelCatalog()
@@ -247,9 +267,67 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
+    check_release = create_update_check(root)
+
+    @app.get("/api/release-update")
+    def release_update():
+        return {"update": check_release()}
+
     @app.get("/api/health")
     def health():
         return {"app": "lingtu-local-board", "project": PROJECT_KEY}
+
+    @app.get("/api/storyboard/library")
+    def storyboard_materials(product: str):
+        return storyboard_library.library(root,product)
+
+    @app.post("/api/storyboard/favorite")
+    def storyboard_favorite(entry: dict,request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403,"请在本机工作台收藏")
+        try:
+            draft=normalize_draft(entry["draft"])
+            if not any(isinstance(p,dict) and p.get("sketch") for p in draft["pages"]):
+                raise ValueError("没有可收藏的分镜")
+            storyboard_library.save_pattern(root,str(entry["product"])[:255],draft,"手动收藏")
+            return {"ok":True}
+        except (KeyError,TypeError,ValueError,OSError):
+            raise HTTPException(422,"未能保存分镜，请核对草稿和目录权限") from None
+
+    @app.get("/api/storyboard/draft/{series_id}")
+    def storyboard_draft(series_id:str):
+        return index.review_draft(series_id)
+
+    @app.get("/api/storyboard/archive/{series_id}/{number}")
+    def storyboard_archive(series_id:str,number:int):
+        path=index.sketch_archive(series_id,number)
+        if not path:
+            raise HTTPException(404,"未找到已提交的分镜")
+        return FileResponse(path,media_type="image/png",headers={"Cache-Control":"no-store"})
+
+    @app.get("/api/storyboard/catalog")
+    def storyboard_catalog():
+        art=storyboard.art
+        return dict(props=art.PROPS,hands=art.HANDS,poses=art.POSES,cameras=storyboard.SHOTS,
+                    depths=storyboard.DEPTHS,actions=storyboard.ACTIONS)
+
+    @app.post("/api/storyboard/preview")
+    def storyboard_preview(entry: dict, request: Request, clean: bool=False, thumb: bool=False):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403,"请在本机工作台查看分镜")
+        try:
+            return storyboard.preview(entry,clean,thumb)
+        except (KeyError,TypeError,ValueError,OSError) as error:
+            raise HTTPException(422,str(error)) from None
+
+    @app.post("/api/storyboard/check")
+    def storyboard_check(entry: dict, request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403,"请在本机工作台检查分镜")
+        try:
+            return storyboard.preflight(normalize_draft(entry))
+        except (KeyError,TypeError,ValueError,OSError) as error:
+            raise HTTPException(422,str(error)) from None
 
     @app.get("/api/board")
     def board():
@@ -268,6 +346,14 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
             raise HTTPException(503, "暂时无法读取本地产品素材") from None
         return {"products": products}
 
+    @app.get("/api/product-library/model")
+    def product_model(product: str, view: str = "basic", yaw: int = 0, pitch: int = 0, roll: int = 0):
+        try:
+            return JSONResponse(product_models.render(root, product, view, yaw, pitch, roll),
+                                headers={"Cache-Control": "no-store"})
+        except (OSError, ValueError, TypeError, KeyError, ArithmeticError):
+            raise HTTPException(422, "请核对商品目录及产品模型文件") from None
+
     @app.get("/api/product-library")
     def product_library():
         try:
@@ -280,7 +366,7 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
         try:
             return JSONResponse({"groups": cover_planning.pending_groups(root)}, headers={"Cache-Control": "no-store"})
         except (OSError, sqlite3.Error):
-            raise HTTPException(503, "暂时无法读取封面策划") from None
+            raise HTTPException(503, "暂时无法读取灵感创作") from None
 
     @app.get("/api/cover-planning/{grid_id}")
     def cover_grid(grid_id: str, candidates: bool = False):
@@ -399,7 +485,80 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
         except (OSError, sqlite3.Error):
-            raise HTTPException(503, "暂时无法更新生成进度，请重试") from None
+            raise HTTPException(503, "暂时无法更新任务中心，请重试") from None
+
+    @app.get("/api/remakes/aliases")
+    def archived_sources():
+        return remake_previews.local_cases(root)[0]
+
+    @app.post("/api/remakes/preview")
+    def remake_preview(entry: PreviewRequest, request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请在本机工作台查看案例")
+        try:
+            return previews.get(entry.source.strip())
+        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError,
+                Image.DecompressionBombError):
+            raise HTTPException(422, "暂时无法读取原帖预览") from None
+
+    @app.post("/api/remakes/details")
+    def remake_details(entry: PreviewRequest, request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请在本机工作台查看案例")
+        try:
+            return previews.details(entry.source.strip())
+        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, Image.DecompressionBombError):
+            raise HTTPException(422, "暂时无法读取原帖信息") from None
+
+    @app.get("/api/remakes/videos/{post_id}")
+    def remake_video(post_id: str):
+        if not (post_id.isascii() and post_id.isdigit() and len(post_id) <= 24):
+            raise HTTPException(404, "未找到案例视频")
+        _, video = remake_previews.video_archive(root, post_id)
+        if not video:
+            raise HTTPException(404, "未找到案例视频")
+        return FileResponse(video, media_type="video/mp4", headers={"Cache-Control": "private"})
+
+    @app.get("/api/remakes/covers/{key}")
+    def remake_thumbnail(key: str):
+        if not (key.isascii() and key.isalnum() and len(key) <= 64):
+            raise HTTPException(404, "未找到案例首图")
+        path = previews.cache / (key + ".webp")
+        if not path.is_file() or path.is_symlink():
+            raise HTTPException(404, "未找到案例首图")
+        return FileResponse(path, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/api/remakes/covers/{key}/pages/{number}")
+    def remake_page(key: str, number: int):
+        try:
+            path = previews.page(key, number)
+        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError,
+                Image.DecompressionBombError):
+            raise HTTPException(404, "暂时无法读取这张原帖图片") from None
+        return FileResponse(path, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.post("/api/remakes/hide")
+    def hide_remakes(ids: Annotated[list[str], Field(min_length=1)], request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请从本机工作台删除案例")
+        try:
+            index.hide_remake_batches(ids)
+            return index.snapshot()
+        except sqlite3.Error:
+            raise HTTPException(503, "暂时无法删除案例，请重试") from None
+
+    @app.post("/api/remakes")
+    def create_remake(entry: RemakeRequest, request: Request):
+        if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "请在本机工作台登记复刻任务")
+        try:
+            batch_id = register_remake(root, entry.requestId, entry.product, entry.source, entry.count, entry.idea)
+            index.sync()
+            return {"batchId": batch_id, "board": index.snapshot()}
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        except (OSError, sqlite3.Error):
+            raise HTTPException(503, "暂时无法更新任务中心，请重试") from None
 
     @app.get("/api/product-library/image")
     def product_image(product: str, asset: str, source: Optional[int] = None, thumb: bool = False):
@@ -437,27 +596,28 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
         return JSONResponse(read_cli_status(), headers={"Cache-Control": "no-store"})
 
     @app.get("/api/image-model")
-    def image_model():
+    def image_model(priceTier: Optional[PriceTier] = None):
         try:
-            model = selected_model(root)
+            model = selected_spec(root)
         except (OSError, ValueError):
             raise HTTPException(503, "无法读取生图模型设置") from None
-        return JSONResponse(model_settings(model, image_model_catalog.available_models()), headers={"Cache-Control": "no-store"})
+        return JSONResponse(model_settings(model, image_model_catalog, priceTier), headers={"Cache-Control": "no-store"})
 
     @app.put("/api/image-model")
     def edit_image_model(selection: ImageModelEdit, request: Request):
         if request.headers.get("origin") != str(request.base_url).rstrip("/"):
             raise HTTPException(403, "请从本机工作台切换生图模型")
-        options = image_model_catalog.available_models()
-        if not options:
-            raise HTTPException(503, "暂时无法读取可用生图模型，请检查 CLI 授权后重试")
-        if selection.model not in options:
-            raise HTTPException(422, "该模型当前无法用于默认生图规格")
+        options = image_model_catalog.available_models(selection.priceTier)
+        if options is None:
+            raise HTTPException(503, "请检查 CLI 授权并确认已升级至 preview.59 或更高版本")
+        spec = selection.model_dump(exclude_none=True)
+        if not any(option["spec"] == spec for option in options):
+            raise HTTPException(422, "该模型或画质已不可用，请刷新后重新选择")
         try:
-            save_model(root, selection.model)
+            save_model(root, spec)
         except OSError:
             raise HTTPException(503, "无法保存生图模型，请重试") from None
-        return model_settings(selection.model, options)
+        return model_settings(spec, image_model_catalog)
 
     @app.get("/api/cli-authorizations")
     def cli_authorizations():
@@ -533,7 +693,7 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
         check_publishing_origin(request)
         try:
             return JSONResponse(
-                auto_publishing.preview(index, entry.seriesIds),
+                auto_publishing.preview(index, entry.seriesIds, review=entry.review),
                 headers={"Cache-Control": "no-store"},
             )
         except PublishingError as error:
@@ -619,7 +779,7 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     @app.put("/api/series/{series_id}/label")
     def edit_delivery_label(series_id: str, edit: DeliveryLabelEdit, request: Request):
         if request.headers.get("origin") != str(request.base_url).rstrip("/"):
-            raise HTTPException(403, "请从本机成品库编辑标签")
+            raise HTTPException(403, "请从本机交付内容编辑标签")
         try:
             return index.save_delivery_label(series_id, edit.label.strip())
         except LookupError as error:
@@ -631,7 +791,7 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     @app.post("/api/series/{series_id}/trash")
     def trash_series(series_id: str, request: Request, updated_at: str = Query(..., max_length=40)):
         if request.headers.get("origin") != str(request.base_url).rstrip("/"):
-            raise HTTPException(403, "请从本机成品库移除图文")
+            raise HTTPException(403, "请从本机交付内容移除图文")
         try:
             return index.trash_delivery(series_id, updated_at, move_to_trash)
         except LookupError as error:
@@ -645,7 +805,7 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     @app.post("/api/series/trash")
     def trash_batch(entries: dict[str, str], request: Request):
         if request.headers.get("origin") != str(request.base_url).rstrip("/"):
-            raise HTTPException(403, "请从本机成品库移除图文")
+            raise HTTPException(403, "请从本机交付内容移除图文")
         try:
             return index.trash_deliveries(entries, move_to_trash)
         except (OSError, sqlite3.Error):
@@ -655,7 +815,7 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     @app.post("/api/series/copy")
     def copy_batch(ids: Annotated[list[str], Field(min_length=1)], request: Request):
         if request.headers.get("origin") != str(request.base_url).rstrip("/"):
-            raise HTTPException(403, "请从本机成品库复制图文")
+            raise HTTPException(403, "请从本机交付内容复制图文")
         if sys.platform != "darwin":
             raise HTTPException(501, "批量复制目前仅支持 macOS")
         try:
@@ -670,11 +830,11 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     @app.post("/api/progress/remove")
     def remove_progress(entries: dict[str, ProgressRemoval], request: Request):
         if request.headers.get("origin") != str(request.base_url).rstrip("/"):
-            raise HTTPException(403, "请从本机生成进度移除图文")
+            raise HTTPException(403, "请从本机任务中心移除图文")
         try:
             return index.remove_progress({key: (item.status, item.updatedAt) for key, item in entries.items()})
         except (OSError, ValueError, sqlite3.Error):
-            log.exception("生成进度移除中断")
+            log.exception("任务中心移除中断")
             raise HTTPException(503, "移除中断，请刷新后查看结果") from None
 
     def update_planning(request, series_ids, draft=None, version=None):
@@ -701,7 +861,7 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
     @app.post("/api/progress/trash")
     def trash_progress(entries: dict[str, ProgressRemoval], request: Request):
         if request.headers.get("origin") != str(request.base_url).rstrip("/"):
-            raise HTTPException(403, "请从本机生成进度删除图文")
+            raise HTTPException(403, "请从本机任务中心删除图文")
         try:
             return index.remove_progress({key: (item.status, item.updatedAt) for key, item in entries.items()},
                                          move_to_trash=move_to_trash)
@@ -766,6 +926,10 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
         except (OSError, subprocess.SubprocessError):
             raise HTTPException(503, "文件管理器暂时无法打开目录")
         return {"ok": True}
+
+    if Path(__file__).with_name("_local").joinpath("__init__.py").is_file():
+        from _local import register
+        register(app, root, index.db, render_thumbnail)
 
     if not api_only:
         app.mount("/", StaticFiles(directory=dist, html=True), name="web")

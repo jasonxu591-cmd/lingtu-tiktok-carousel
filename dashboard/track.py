@@ -9,7 +9,18 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+from types import SimpleNamespace
+from urllib.parse import urlsplit
 from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+
+if __package__:
+    from . import storyboard, storyboard_library
+    from .remake_previews import archived_reference
+else:
+    import storyboard, storyboard_library
+    from remake_previews import archived_reference
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +80,8 @@ def save(path, batch):
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
+        if path.parent.name=="batches" and path.parent.parent.name==".dashboard":
+            storyboard_library.remember(path.parents[2],batch)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -97,6 +110,70 @@ def start(root, path, args, existing, *, series=()):
     return path.stem
 
 
+def register_remake(root, request_id, product, source, count, idea, *, claim=False):
+    """Reserve one work per variant. Retrying a request never resets its series."""
+    if not re.fullmatch(r"[a-f0-9]{32}", request_id) or not 1 <= count <= 100:
+        raise ValueError("请填写 1 至 100 套")
+    source = source.strip()
+    if not source:
+        raise ValueError("请填写爆款案例链接")
+    batch_id = "remake-" + request_id
+    brief = {"kind": "remake", "url": source, "idea": idea.strip()}
+    with locked_directory(root) as directory:
+        path = directory / (batch_id + ".json")
+        if path.is_symlink():
+            raise ValueError("批次记录不能使用符号链接")
+        if path.exists():
+            batch = json.loads(path.read_text(encoding="utf-8"))
+            if (batch.get("product") != product or batch.get("target") != count
+                    or batch.get("source") != source or len(batch["series"]) != count
+                    or any(any(item.get("planningInput", {}).get(k) != v for k, v in brief.items())
+                           for item in batch["series"])):
+                raise ValueError("任务已登记，请到任务中心核对")
+            if claim:
+                pending = [item for item in batch["series"] if not item.get("discardedAt")
+                           and not item.get("draft") and not item.get("planningStarted")]
+                if pending:
+                    for item in pending:
+                        mark_planning(item)
+                    save(path, batch)
+            return batch_id
+        archive = archived_reference(root, source)
+        if archive:
+            brief["sourceArchive"] = archive
+        series = []
+        try:
+            parsed = urlsplit(source)
+            case = parsed.path.rstrip("/").split("/")[-1] or parsed.netloc or source[:32]
+        except ValueError:
+            case = source[:32]
+        for n in range(1, count + 1):
+            key = f"s{n:02d}"
+            work = f"{batch_id}-{key}"
+            series.append({
+                "id": key, "name": f"爆款复刻 · {case} · {n:02d}",
+                "job": f".work/v2-production/works/{work}",
+                "coverJob": f".work/v2-production/jobs/covers/{work}/c001",
+                "planningInput": brief,
+                **({"planningStarted": True} if claim else {}),
+            })
+        day = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+        args = SimpleNamespace(product=product, target=count, source=source, output_dir=f"交付内容/{product}/{day}")
+        return start(root, path, args, None, series=series)
+
+
+def claim_remake(root, request):
+    if not isinstance(request, dict):
+        raise ValueError("请提供爆款复刻资料")
+    request_id, product, source, count, idea = (
+        request.get(key) for key in ("requestId", "product", "source", "count", "idea"))
+    if (not isinstance(request_id, str) or not isinstance(product, str) or len(product) > 255
+            or not isinstance(source, str) or len(source) > 2048 or type(count) is not int
+            or not isinstance(idea, str) or len(idea) > 4000):
+        raise ValueError("请核对复刻编号、产品、链接、套数和想法")
+    return register_remake(root, request_id, product, source, count, idea, claim=True)
+
+
 PAGE_FIELDS = ("purpose", "visual", "copy", "references")
 
 
@@ -107,12 +184,28 @@ def normalize_draft(draft):
                    for key in ("theme", "cover"))):
         raise ValueError("策划草案须填写主题、封面思路及每页安排")
     pages = []
-    for page in draft["pages"]:
+    planned = any(isinstance(p, dict) and ("dependsOn" in p or "waitOnly" in p) for p in draft["pages"])
+    for number, page in enumerate(draft["pages"], 1):
+        if planned:
+            deps = page.get("dependsOn") if isinstance(page, dict) else None
+            if (not isinstance(deps, list) or any(type(i) is not int or not 1 <= i < number for i in deps)
+                    or len(set(deps)) != len(deps)):
+                raise ValueError(f"第 {number} 页须填写不重复的前页编号，独立页填空数组")
+            waits = page.get("waitOnly", [])
+            if (not isinstance(waits, list) or any(type(i) is not int or i not in deps for i in waits)
+                    or len(set(waits)) != len(waits)):
+                raise ValueError(f"第 {number} 页仅等待验收的页码必须属于本页依赖且不重复")
         if isinstance(page, str) and page.strip():
             pages.append(page.strip())
         elif (isinstance(page, dict)
               and all(isinstance(page.get(key), str) and page[key].strip() for key in PAGE_FIELDS)):
             normalized = {key: page[key].strip() for key in PAGE_FIELDS}
+            if planned:
+                normalized["dependsOn"] = sorted(deps)
+                if waits:
+                    normalized["waitOnly"] = sorted(waits)
+            if "sketch" in page:
+                normalized["sketch"] = storyboard.validate(page["sketch"])
             if "patternRole" in page:
                 role = page["patternRole"]
                 if not isinstance(role, str) or not role.strip():
@@ -122,6 +215,8 @@ def normalize_draft(draft):
         else:
             raise ValueError("每页须填写页面任务、画面、上图文案和参考素材")
     result = {"theme": draft["theme"].strip(), "cover": draft["cover"].strip(), "pages": pages}
+    if "scene" in draft:
+        result["scene"] = storyboard.scene(draft["scene"])
     if "pattern" in draft:
         pattern = draft["pattern"]
         fields = ("id", "name", "type", "reason")
@@ -135,13 +230,26 @@ def normalize_draft(draft):
     return result
 
 
-def read_draft(path):
-    return normalize_draft(json.loads(Path(path).read_text(encoding="utf-8")))
+def read_draft(path, root=PROJECT_ROOT, product=""):
+    draft = json.loads(Path(path).read_text(encoding="utf-8"))
+    if isinstance(draft, dict) and isinstance(draft.get("pages"), list):
+        for page in draft["pages"]:
+            sketch = page.get("sketch") if isinstance(page, dict) else None
+            if not isinstance(sketch, dict) or not isinstance(sketch.get("layers"), list):
+                continue
+            for layer in sketch["layers"]:
+                if isinstance(layer, list) and len(layer) == 7 and layer[0] == "product" and isinstance(layer[6], str):
+                    if __package__:
+                        from .product_models import render
+                    else:
+                        from product_models import render
+                    layer[6] = render(root, product, layer[6])["snapshot"]
+    return normalize_draft(draft)
 
 
 def mark_planning(item):
     if not item.get("planningInput") or item.get("discardedAt") or item.get("draft"):
-        raise ValueError("系列不在待策划或策划中")
+        raise ValueError("系列不在待接手或策划中")
     item["planningStarted"] = True
 
 
@@ -163,7 +271,7 @@ def save_draft(path, args, batch):
             continue
         if not item.get("planningInput"):
             break
-        draft = read_draft(args.draft)
+        draft = read_draft(args.draft, path.parents[2], batch.get("product", ""))
         if item.get("draft") == draft:
             return series_id
         if item.get("draft"):
@@ -171,7 +279,7 @@ def save_draft(path, args, batch):
         item["draft"] = draft
         save(path, batch)
         return series_id
-    raise ValueError("本批未找到该待策划系列")
+    raise ValueError("本批未找到该待接手系列")
 
 
 def register_series(root, path, args, batch):
@@ -189,7 +297,7 @@ def register_series(root, path, args, batch):
     if summary is not None:
         details["summary"] = summary
     if args.draft:
-        details["draft"] = read_draft(args.draft)
+        details["draft"] = read_draft(args.draft, root, batch.get("product", ""))
     if args.cover_job:
         details["coverJob"] = recorded_path(root, args.cover_job)
     for existing in batch["series"]:
@@ -226,6 +334,7 @@ def update_attention(path, args, batch):
 def main():
     parser = argparse.ArgumentParser(description="登记本项目的本地图文复刻批次")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("claim-remake", help="从标准输入读取爆款复刻 JSON，登记并开始策划")
     create = commands.add_parser("start", help="登记一次复刻请求并打印批次 ID")
     create.add_argument("--product", required=True, help="产品素材中的原目录名")
     create.add_argument("--source", required=True, help="案例链接")
@@ -239,11 +348,11 @@ def main():
     series.add_argument("--job", required=True, help="将传给生成脚本 --job 的任务目录")
     series.add_argument("--summary", help="一句话说明这套图文的主题或商品看点")
     series.add_argument("--draft", help="策划草案 JSON 文件，包含 theme、cover、pages")
-    series.add_argument("--cover-job", help="首图生成任务目录，供生成进度跟踪")
+    series.add_argument("--cover-job", help="首图生成任务目录，供任务中心跟踪")
     planning = commands.add_parser("planning", help="Agent 接手选定系列，标记为策划中")
     planning.add_argument("--batch", required=True)
     planning.add_argument("--id", nargs="+", required=True, help="同一批次内需要接手的系列 ID")
-    draft = commands.add_parser("draft", help="把策划草案写入封面策划已登记的系列")
+    draft = commands.add_parser("draft", help="把策划草案写入已登记的系列")
     draft.add_argument("--batch", required=True, help="已登记的批次 ID")
     draft.add_argument("--id", required=True, help="已登记的系列 ID")
     draft.add_argument("--draft", required=True, help="含 theme、cover、pages 的 JSON 文件")
@@ -257,6 +366,9 @@ def main():
     show.add_argument("--batch", required=True)
     args = parser.parse_args()
     try:
+        if args.command == "claim-remake":
+            print(claim_remake(PROJECT_ROOT, json.load(sys.stdin)))
+            return 0
         if args.command == "start":
             batch_id = args.id if args.id is not None else uuid4().hex
         else:

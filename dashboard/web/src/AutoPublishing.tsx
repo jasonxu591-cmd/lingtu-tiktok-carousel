@@ -696,9 +696,9 @@ function AutoPublishingRecords({
           <Box size={26} />
         </span>
         <h2>暂无自动发布记录</h2>
-        <p>在「成品库」勾选已交付图文，即可发起自动发布。</p>
+        <p>在「交付内容」勾选已交付图文，即可发起自动发布。</p>
         <button type="button" className="onboarding-primary-btn" onClick={onOpenLibrary}>
-          前往成品库
+          前往交付内容
         </button>
       </div>
     )
@@ -784,7 +784,7 @@ function AutoPublishingRecords({
                     )}
                     {item.status === "failed" && (
                       <button type="button" className="ap-link-btn" onClick={onOpenLibrary}>
-                        返回成品库
+                        返回交付内容
                       </button>
                     )}
                   </div>

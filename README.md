@@ -4,7 +4,9 @@
 
 把一条参考案例和自己的商品照片交给 Codex、WorkBuddy 或 Antigravity 等 Agent，告诉它想做几套，就能批量制作适合自家 TikTok 店铺的带货图文。在本地工作台可以管理商品素材、查看生成进度、挑选首图、确认成品，并支持将成品一键自动发布或定时排期到 TikTok 账号。
 
-**当前版本 V1.10** · [下载 V1.10 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.10/lingtu-tiktok-carousel-V1.10.zip) · [项目介绍与使用教程](https://link2.cn/t/image-remake-workflow)
+**当前版本 V1.11** · [下载 V1.11 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.11/lingtu-tiktok-carousel-V1.11.zip) · [项目介绍与使用教程](https://link2.cn/t/image-remake-workflow)
+
+在「创作中心 → 爆款复刻」点「新建复刻」，粘贴 TikTok 图文链接，选择商品和套数，复制复刻指令发给 Agent。策划完成后，在「任务中心 → 待生成」打开草案，逐页检查分镜、调整构图，再复制生成指令。
 
 提示词超限时自动精简重复的大纲说明，进度卡片和详情页显示具体失败原因。旧单页批次可在原机核对原档后用 [recover 恢复](.agents/skills/lingtu-content-inspiration/references/remake-v2.md#旧批次安全恢复)。已完成或已受理页面不要重建。
 
@@ -51,6 +53,8 @@
 也可以在项目目录运行 `python3 dashboard/start_web.py`，启动后打开 [本地工作台](http://127.0.0.1:47321/)。商品照片和成品文件保存在本机。
 
 拿到灵途代做的商家分享码后，可以在 Codex 里说「把这个商家分享码对应的产品加到产品库」，并附上分享码。导入后，在「产品库」核对商品文档和参考图，再到「封面策划」选择该商品。
+
+工作台每六小时检查一次正式版。有更新时，点击名称旁的「发现新版本」查看更新摘要，复制升级指令交给 Agent。升级前请备份本机资料。
 
 ## 安装灵途 CLI
 

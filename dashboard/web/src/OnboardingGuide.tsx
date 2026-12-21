@@ -6,13 +6,14 @@ import {
   Sparkles,
 } from "lucide-react"
 import useSWR from "swr"
-import { CoverDetailDialog } from "./CoverDetailDialog"
 import type { Board } from "./data"
 import "./onboarding-guide.css"
 
 export type GuideView =
   | "product-library"
+  | "creation-center"
   | "cover-planning"
+  | "remakes"
   | "progress"
   | "library"
   | "authorizations"
@@ -31,8 +32,6 @@ interface CoverPlanningResponse {
 }
 
 const ORGANIZE_PROMPT = "请帮我整理产品素材"
-const SHARE_CODE_PROMPT = "请把这个分享码对应的产品加到产品库：<粘贴商家分享码>"
-const LINK_REMAKE_PROMPT = "请用这条 TikTok 图文做 3 套，商品素材在 产品素材/<产品名称>/：<粘贴 TikTok 链接>"
 
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { cache: "no-store" })
@@ -53,39 +52,16 @@ export async function copyAgentPrompt(
   }
 }
 
-export function QuickRemakePromptButton({
-  onNotify,
-  label = "复制链接复刻话术",
-}: {
-  onNotify: (message: string, tone?: "success" | "warning") => void
-  label?: string
-}) {
-  return (
-    <button
-      type="button"
-      className="outline-btn"
-      onClick={() => void copyAgentPrompt(LINK_REMAKE_PROMPT, onNotify, "复刻话术")}
-    >
-      <Copy size={14} aria-hidden="true" />
-      {label}
-    </button>
-  )
-}
-
 interface OnboardingContentProps {
   board?: Board
   onNavigate: (view: GuideView) => void
   onNotify: (message: string, tone?: "success" | "warning") => void
-  onClose?: () => void
-  embedded?: boolean
 }
 
 function OnboardingSteps({
   board,
   onNavigate,
   onNotify,
-  onClose,
-  embedded = false,
 }: OnboardingContentProps) {
   const { data: cliStatus } = useSWR<CliStatusResponse>("/api/cli-status", fetchJson, {
     shouldRetryOnError: false,
@@ -122,7 +98,6 @@ function OnboardingSteps({
           type="button"
           className="onboarding-primary-btn"
           onClick={() => {
-            onClose?.()
             onNavigate("authorizations")
           }}
         >
@@ -134,7 +109,6 @@ function OnboardingSteps({
           type="button"
           className="outline-btn"
           onClick={() => {
-            onClose?.()
             onNavigate("authorizations")
           }}
         >
@@ -148,45 +122,34 @@ function OnboardingSteps({
       done: hasProducts,
       statusText: hasProducts ? `已有 ${productCount} 个产品` : "下一步",
       description:
-        "把商品图放进本地「产品素材/<产品名>/来源素材/」后让 Agent 整理，或直接把商家分享码发给 Agent 导入。",
+        "把商品图放进「产品素材/<产品名>/来源素材/」，复制下方指令发给 Agent。Agent 会看原图选图，再验收处理后的参考图，通过后自动入库。",
       actions: (
-        <>
-          <button
-            type="button"
-            className={!hasProducts && cliReady ? "onboarding-primary-btn" : "outline-btn"}
-            onClick={() => void copyAgentPrompt(ORGANIZE_PROMPT, onNotify, "整理指令")}
-          >
-            <Copy size={14} aria-hidden="true" />
-            复制整理指令
-          </button>
-          <button
-            type="button"
-            className="outline-btn"
-            onClick={() => void copyAgentPrompt(SHARE_CODE_PROMPT, onNotify, "分享码导入指令")}
-          >
-            <Copy size={14} aria-hidden="true" />
-            用分享码导入
-          </button>
-        </>
+        <button
+          type="button"
+          className={!hasProducts && cliReady ? "onboarding-primary-btn" : "outline-btn"}
+          onClick={() => void copyAgentPrompt(ORGANIZE_PROMPT, onNotify, "整理指令")}
+        >
+          <Copy size={14} aria-hidden="true" />
+          复制整理指令
+        </button>
       ),
     },
     {
       num: 3,
-      title: "生成并挑选候选封面",
+      title: "挑选封面或复刻爆款",
       done: hasCoversOrTasks,
       statusText: hasCoversOrTasks ? "已开始" : "待开始",
       description:
-        "在「封面策划」点「新建一组」复制任务给 Agent，一次出 16 张候选封面；勾选喜欢的封面「加入待策划」。",
+        "在创作中心选择「灵感创作」，新建一组，发给 Agent 生成 16 张候选图。勾选后复制策划指令，或在「爆款复刻」填链接、选产品和套数，复制复刻指令。",
       actions: (
         <button
           type="button"
           className={hasProducts && !hasCoversOrTasks ? "onboarding-primary-btn" : "outline-btn"}
           onClick={() => {
-            onClose?.()
-            onNavigate("cover-planning")
+            onNavigate("creation-center")
           }}
         >
-          去封面策划
+          去创作中心
           <ArrowRight size={14} aria-hidden="true" />
         </button>
       ),
@@ -197,17 +160,16 @@ function OnboardingSteps({
       done: hasDelivered,
       statusText: hasDelivered ? `已交付 ${deliveredCount} 套` : "待生成",
       description:
-        "在「生成进度」复制策划/生成指令交给 Agent；验收完成后自动归档到「成品库」，支持导出或「自动发布」到 TikTok。",
+        "把指令粘贴给 Agent。在「任务中心」审核草案并复制生成指令。确认交付后可在「交付内容」导出或自动发布。",
       actions: (
         <button
           type="button"
           className="outline-btn"
           onClick={() => {
-            onClose?.()
             onNavigate(hasDelivered ? "library" : "progress")
           }}
         >
-          {hasDelivered ? "查看成品库" : "查看生成进度"}
+          {hasDelivered ? "查看交付内容" : "查看任务中心"}
           <ArrowRight size={14} aria-hidden="true" />
         </button>
       ),
@@ -217,10 +179,10 @@ function OnboardingSteps({
   const completedCount = steps.filter((step) => step.done).length
 
   return (
-    <div className={embedded ? "onboarding-card" : "onboarding-dialog-body"}>
+    <div className="onboarding-card">
       <div className="onboarding-intro">
         <div>
-          {embedded && <h2>欢迎使用灵途图文工作台</h2>}
+          <h2>欢迎使用灵途图文工作台</h2>
           <p className="onboarding-subtitle">
             工作台负责<strong>选图、看进度和管理成品</strong>，点按钮复制指令后粘贴到{" "}
             <strong>Agent（Codex / WorkBuddy / Antigravity）</strong> 对话即可执行。
@@ -263,10 +225,10 @@ function OnboardingSteps({
           <Sparkles size={16} aria-hidden="true" />
           <span>
             <strong>已有 TikTok 爆款链接？</strong>
-            也可以直接把链接发给 Agent，跳过封面策划直接批量复刻，进度会自动同步到工作台。
+            选好产品和数量，直接从案例开始。
           </span>
         </div>
-        <QuickRemakePromptButton onNotify={onNotify} label="复制复刻话术" />
+        <button className="outline-btn" onClick={() => onNavigate("remakes")}>去爆款复刻</button>
       </div>
     </div>
   )
@@ -276,54 +238,29 @@ export function OnboardingCard({
   board,
   onNavigate,
   onNotify,
-}: Omit<OnboardingContentProps, "onClose" | "embedded">) {
+}: OnboardingContentProps) {
   return (
     <section aria-label="新手上手指南">
       <OnboardingSteps
         board={board}
         onNavigate={onNavigate}
         onNotify={onNotify}
-        embedded
       />
     </section>
   )
 }
 
-export function OnboardingDialog({
-  board,
-  onNavigate,
-  onNotify,
-  onClose,
-}: Omit<OnboardingContentProps, "embedded">) {
+export function GuideButton({ variant = "icon" }: { variant?: "icon" | "text" }) {
   return (
-    <CoverDetailDialog
-      title="快速上手指南"
-      subtitle="4 步跑通第一套 TikTok 图文"
-      closeLabel="关闭快速上手指南"
-      className="onboarding-dialog"
-      onClose={onClose!}
-    >
-      <OnboardingSteps
-        board={board}
-        onNavigate={onNavigate}
-        onNotify={onNotify}
-        onClose={onClose}
-      />
-    </CoverDetailDialog>
-  )
-}
-
-export function GuideButton({ onOpen }: { onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      className="guide-trigger"
-      aria-haspopup="dialog"
-      aria-label="上手指南"
+    <a
+      className={variant === "icon" ? "guide-trigger" : "outline-btn"}
+      href="https://link2.cn/t/image-remake-workflow"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={variant === "icon" ? "上手指南（在新标签页打开）" : undefined}
       title="上手指南"
-      onClick={onOpen}
     >
-      <CircleHelp size={17} aria-hidden="true" />
-    </button>
+      {variant === "icon" ? <CircleHelp size={17} aria-hidden="true" /> : "查看上手指南"}
+    </a>
   )
 }

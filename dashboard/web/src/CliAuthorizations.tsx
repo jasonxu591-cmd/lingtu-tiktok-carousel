@@ -104,7 +104,7 @@ export function CliAuthorizations({ onRefresh }: { onRefresh: () => void }) {
       {setup && (
         <details className="authorization-notice">
           <summary>{data.state === "missing" ? "灵途 CLI 未安装" : "灵途 CLI 需要升级"} · 查看操作指引</summary>
-          <p>在项目根目录运行以下命令。安装后，使用输出中的 CLI 路径运行 <code>login --system create</code> 完成创作授权，再刷新状态。</p>
+          <p>在项目根目录运行以下命令。安装后，使用输出中的 CLI 路径运行 <code>login --system create</code> 完成灵途代做授权，再刷新状态。</p>
           <pre><code>python3 .agents/skills/lingtu-content-inspiration/scripts/setup_cli.py --ensure --capability inspiration --require-command auth status</code></pre>
         </details>
       )}

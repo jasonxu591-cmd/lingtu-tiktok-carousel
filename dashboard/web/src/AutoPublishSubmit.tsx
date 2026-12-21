@@ -30,6 +30,8 @@ import "./auto-publishing.css"
 interface PreviewItem {
   seriesId: string
   title: string
+  plan: string
+  reviewStatus: "missing" | "tooLong" | "pending" | "failed" | "ready"
   product: string
   caption: string
   productTitle: string
@@ -112,20 +114,38 @@ export function AutoPublishSubmit({
     const controller = new AbortController()
     setPreview(null)
     setPreviewError("")
-    fetch("/api/auto-publishing/preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ seriesIds }),
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        const body = await response.json().catch(() => null)
-        if (!response.ok) {
-          throw new Error(typeof body?.detail === "string" ? body.detail : "无法读取待发布成品。")
+    async function load(ids: string[], review: boolean): Promise<PreviewItem[]> {
+      const response = await fetch("/api/auto-publishing/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seriesIds: ids, review }),
+        signal: controller.signal,
+      })
+      const body = await response.json().catch(() => null)
+      if (!response.ok || !Array.isArray(body?.items)) {
+        throw new Error(typeof body?.detail === "string" ? body.detail : "无法读取待发布成品。")
+      }
+      return body.items
+    }
+    load(seriesIds, false)
+      .then(async (items) => {
+        if (controller.signal.aborted) return
+        setPreview(items)
+        const pending = items.filter((item) => item.reviewStatus === "pending")
+        // Keep the form editable while independent batches finish.
+        async function reviewNext() {
+          while (pending.length && !controller.signal.aborted) {
+            const ids = pending.splice(0, 6).map((item) => item.seriesId)
+            const drafts = await load(ids, true).catch(() => [])
+            if (controller.signal.aborted) return
+            setPreview((previous) => previous && previous.map((item) => {
+              if (!ids.includes(item.seriesId)) return item
+              return drafts.find((draft) => draft.seriesId === item.seriesId)
+                ?? { ...item, reviewStatus: "failed" as const }
+            }))
+          }
         }
-        if (!controller.signal.aborted) {
-          setPreview(Array.isArray(body?.items) ? body.items : [])
-        }
+        await Promise.all([reviewNext(), reviewNext(), reviewNext()])
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
@@ -154,7 +174,7 @@ export function AutoPublishSubmit({
           </div>
           <div className="ap-dialog-actions">
             <button type="button" className="outline-btn" onClick={onBack}>
-              返回成品库
+              返回交付内容
             </button>
             <button type="button" className="ap-primary-btn" onClick={onOpenRecords}>
               查看发布记录
@@ -164,9 +184,9 @@ export function AutoPublishSubmit({
       ) : !seriesIds.length ? (
         <div className="ap-empty">
           <h2>尚未选择发布任务</h2>
-          <p>请在「成品库」勾选已交付图文后进入自动发布。</p>
+          <p>请在「交付内容」勾选已交付图文后进入自动发布。</p>
           <button type="button" className="outline-btn" onClick={onBack}>
-            前往成品库
+            前往交付内容
           </button>
         </div>
       ) : settingsError ? (
@@ -293,7 +313,7 @@ function PublishConfirmation({
         ? "请选择发布帐号。"
         : !draft.productId.trim()
           ? "请输入商品 PID。"
-          : draft.productTitle.trim() && !validAutomaticProductTitle(draft.productTitle.trim())
+          : !validAutomaticProductTitle(draft.productTitle.trim())
             ? "购物车标题须为 1–30 个文字、数字或空格。"
             : !draft.caption.trim() || draft.caption.trim().length > 4000
               ? "请输入 1–4000 个字符的发布文案。"
@@ -672,12 +692,12 @@ function DraftRow({
           </div>
 
           <div className="ap-field">
-            <label htmlFor={`${id}-title`}>购物车标题（可选）</label>
+            <label htmlFor={`${id}-title`}>购物车标题</label>
             <input
               id={`${id}-title`}
               maxLength={30}
               value={draft.productTitle}
-              placeholder="留空则按商品标题自动生成"
+              placeholder="输入商品短标题，最多 30 个字符"
               disabled={disabled}
               onChange={(event) => onChange({ productTitle: event.target.value })}
             />
@@ -715,6 +735,21 @@ function DraftRow({
 
         <div className="ap-field">
           <label htmlFor={`${id}-caption`}>发布文案</label>
+          <span className="ap-subtext" role="status">
+            {{
+              pending: "AI 正在整理发布计划，已手填的字段会保留。",
+              ready: "已读取草稿，请核对文案和购物车标题。",
+              missing: "未读到发布计划，请手动填写。",
+              tooLong: "发布计划超过 24000 字，请对照原文手动填写。",
+              failed: "AI 未能完整整理，请对照原文补充空缺字段。",
+            }[item.reviewStatus]}
+          </span>
+          {item.plan && (
+            <details className="ap-subtext">
+              <summary>查看发布计划原文</summary>
+              <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{item.plan}</div>
+            </details>
+          )}
           <textarea
             id={`${id}-caption`}
             rows={3}

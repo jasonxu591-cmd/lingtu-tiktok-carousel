@@ -100,12 +100,13 @@ class IndexTest(unittest.TestCase):
         self.write(request, {"model": "cover-image-model"})
         journal["textMode"] = "local"
         journal["pages"][0]["attempts"][0].update(
-            task={"state": "completed"}, file={"savedPath": preview.name}, requestFile=request.name,
+            task={"state": "completed", "billingState": "captured", "chargedCredits": "36.2"}, file={"savedPath": preview.name}, requestFile=request.name,
         )
         self.write(cover_job, journal)
         generating = next(item for item in self.board()["series"] if item["name"] == "方案 3")
         self.assertEqual(generating["stage"], "generating")
         self.assertEqual([page["image"] for page in generating["pages"]], [True, False])
+        self.assertEqual(generating["pages"][0]["chargedCredits"], "36.2")
         self.assertEqual(generating["pages"][0]["imageModel"], "cover-image-model")
         self.assertEqual(self.index.image(generating["id"], 1), preview)
 
@@ -123,7 +124,7 @@ class IndexTest(unittest.TestCase):
         self.jpg(page)
         (self.folder / "发布计划.md").write_text("发布文案")
         original = {"image": {"sha256": sha256(page.read_bytes()).hexdigest()},
-                    "parameters": {"model": "original-image-model"}}
+                    "chargedCredits": "37.1", "parameters": {"model": "original-image-model"}}
         revision = {"image": {"sha256": sha256(b"replacement image").hexdigest()},
                     "parameters": {"model": "revision-image-model"}}
         self.write(job / "record.json", {
@@ -140,6 +141,7 @@ class IndexTest(unittest.TestCase):
         pages = item["pages"]
         self.assertNotIn("imageModel", pages[0])
         self.assertTrue(pages[0]["imageEdited"])
+        self.assertEqual(pages[1]["chargedCredits"], "37.1")
         self.assertEqual(pages[1]["imageModel"], "original-image-model")
 
         page.write_bytes(page.read_bytes() + b"local edit")
@@ -160,6 +162,13 @@ class IndexTest(unittest.TestCase):
                "pages": pages}
         self.write(self.job / "job.json", job)
         self.assertEqual(self.board()["series"][0]["stage"], "planning")
+        manifest=self.root/".dashboard/batches/first.json"
+        batch=json.loads(manifest.read_text())
+        p=dict(purpose="实物展示",visual="桌上的咖啡杯",copy="无",references="A01",
+               sketch=dict(ratio="3:4",textBox=[8,8,80,15],layers=[["cup","杯",50,60,30,30]]))
+        batch["series"][0]["draft"]=dict(theme="咖啡时间",cover="咖啡杯",pages=[p,p])
+        self.write(manifest,batch)
+        self.assertEqual(self.board()["series"][0]["stage"], "planned")
 
         attempt.update(task={"state": "submitted"}, phase="observed")
         self.write(self.job / "job.json", job)
@@ -208,6 +217,10 @@ class IndexTest(unittest.TestCase):
         with self.assertRaises(ReviewConflict):
             self.index.save_publication(ready["id"], publication["version"], "另一处未同步的修改")
         delivered = self.index.review_series(ready["id"], saved["reviewToken"], "deliver")
+        self.assertTrue(delivered["series"][0]["hasStoryboard"])
+        self.assertEqual(track.storyboard_library.library(self.root,"饰品")["patterns"][0]["name"],"咖啡时间")
+        reasons=list(track.storyboard_library.records(self.root,"reviews"))
+        self.assertIn("第二页换个角度",[record["note"] for record in reasons])
         self.assertEqual(delivered["series"][0]["stage"], "delivered")
         recorded = json.loads((self.job / "job.json").read_text())["deliveryCompletedAt"]
         self.assertEqual(delivered["series"][0]["archivedAt"], recorded)
@@ -252,10 +265,21 @@ class IndexTest(unittest.TestCase):
         })
         waiting = self.board()["series"][0]
         self.assertFalse(waiting["canDeliver"])
+        self.assertEqual(waiting["seriesId"], data["series"][0]["id"])
+        plan = workdir / "发布计划.md"
+        plan.write_text(" \n")
+        invalid = self.board()["series"][0]
+        self.assertTrue(invalid["publication"])
+        self.assertFalse(invalid["canDeliver"])
+        self.assertIn("发布计划不能为空", invalid["deliveryBlocker"])
+        with self.assertRaisesRegex(ReviewConflict, "发布计划不能为空"):
+            self.index.review_series(invalid["id"], invalid["reviewToken"], "deliver")
+        self.assertEqual(len(json.loads((workdir / "record.json").read_text())["reviews"]), 1)
+        self.assertFalse(self.folder.exists())
         publication = self.index.publication_content(waiting["id"])
         with self.assertRaises(ReviewConflict):
-            self.index.save_publication(waiting["id"], publication["version"], "缺少发布计划章节")
-        text = "## 购物车标题\n咖啡桌\n\n## 发布内容\n发布文案\n"
+            self.index.save_publication(waiting["id"], publication["version"], " \t\n")
+        text = "发布文案 #咖啡桌\n"
         ready = self.index.save_publication(waiting["id"], publication["version"], text)["series"][0]
         self.assertTrue(ready["canDeliver"])
         legacy, v2 = engines()

@@ -1,6 +1,7 @@
 """Local, rebuildable index of slideshow deliveries and registered generation work."""
 from __future__ import annotations
 
+import logging
 import filecmp
 import hashlib
 import json
@@ -36,7 +37,7 @@ CREATE TABLE IF NOT EXISTS series (
 );
 CREATE TABLE IF NOT EXISTS pages (
     series_id TEXT, number INTEGER, status TEXT, image TEXT, image_root TEXT,
-    image_model TEXT, image_edited INTEGER,
+    image_model TEXT, image_edited INTEGER, charged_credits TEXT,
     PRIMARY KEY (series_id, number)
 );
 CREATE TABLE IF NOT EXISTS trashed_deliveries (
@@ -44,6 +45,9 @@ CREATE TABLE IF NOT EXISTS trashed_deliveries (
 );
 CREATE TABLE IF NOT EXISTS hidden_progress (
     series_id TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS hidden_remake_batches (
+    batch_id TEXT PRIMARY KEY
 );
 CREATE TABLE IF NOT EXISTS delivery_labels (
     series_id TEXT PRIMARY KEY, label TEXT NOT NULL
@@ -128,6 +132,11 @@ def records(value):
 
 def positive_integer(value):
     return type(value) is int and 0 < value < 2**63
+
+
+def recorded_charge(result):
+    value = str(result.get("chargedCredits"))
+    return value if re.fullmatch(r"[0-9]{1,12}(?:[.][0-9])?", value) else None
 
 
 def public_image_model(value):
@@ -219,6 +228,9 @@ class Index:
             if "image_edited" not in page_columns:
                 conn.execute("ALTER TABLE pages ADD COLUMN image_edited INTEGER")
 
+            if "charged_credits" not in page_columns:
+                conn.execute("ALTER TABLE pages ADD COLUMN charged_credits TEXT")
+
     def _json(self, path):
         stamp = file_stamp(path)
         if not stamp[1] or path.is_symlink():
@@ -235,6 +247,11 @@ class Index:
         value = value if isinstance(value, dict) else {}
         self._documents[path] = (stamp, value)
         return value
+
+    def hide_remake_batches(self, batch_ids):
+        with closing(sqlite3.connect(self.db)) as conn, conn:
+            conn.executemany("INSERT OR IGNORE INTO hidden_remake_batches "
+                             "SELECT id FROM batches WHERE id=?", ((key,) for key in batch_ids))
 
     def _valid_image(self, path, root):
         if not path or path.suffix.lower() not in MEDIA_EXTENSIONS or not inside(path, root):
@@ -290,8 +307,8 @@ class Index:
                     return None
                 sources = (model_sources or {}).get(n)
                 digest = self._image_digest(file) if sources else None
-                model, edited = sources.get(digest, (None, False)) if digest else (None, False)
-                pages[n] = (n, "delivered", self._store_path(file), self._store_path(folder), model, edited)
+                model, edited, charge = sources.get(digest, (None, False, None)) if digest else (None, False, None)
+                pages[n] = (n, "delivered", self._store_path(file), self._store_path(folder), model, edited, charge)
                 newest = max(newest, file_stamp(file)[0])
         if not pages or sorted(pages) != list(range(1, len(pages) + 1)):
             return None
@@ -312,7 +329,7 @@ class Index:
         for item in records(plan.get("pages")):
             if positive_integer(item.get("number")):
                 n = item["number"]
-                numbers[n] = (n, "planned", None, None, None, False)
+                numbers[n] = (n, "planned", None, None, None, False, None)
         for page in records(job.get("pages")):
             if not positive_integer(page.get("number")):
                 continue
@@ -338,8 +355,10 @@ class Index:
             needs_composition = local_text and bool(info.get("path"))
             request = location(attempt.get("requestFile"), jobdir)
             model = public_image_model(self._json(request).get("model")) if image and inside(request, jobdir) else None
+            task = mapping(attempt.get("task"))
+            charge = recorded_charge(task) if image and task.get("billingState") == "captured" else None
             numbers[n] = (n, page_status(attempts, image, needs_composition), self._store_path(image),
-                          self._store_path(jobdir) if image else None, model, False)
+                          self._store_path(jobdir) if image else None, model, False, charge)
         return tuple(numbers[n] for n in sorted(numbers))
 
     def _work_pages(self, directory, work, errors=None):
@@ -358,28 +377,29 @@ class Index:
             image = image if self._valid_image(image, root) else None
             model = public_image_model(mapping(result.get("parameters")).get("model")) if image else None
             edited = bool(image and result.get("correction"))
+            charge = recorded_charge(result) if image else None
             pending = location(mapping(slot.get("pending")).get("job"), root)
             state = "passed" if image else "planned"
             if inside(pending, root):
                 pending_pages = self._job_pages(pending, self._json(pending / "job.json"), errors, n)
                 if pending_pages:
-                    _, state, pending_image, _, pending_model, edited_pending = pending_pages[0]
+                    _, state, pending_image, _, pending_model, edited_pending, pending_charge = pending_pages[0]
                     if state == "rework" and image is None:
                         # A composed first version can be previewed with its
                         # rework status while remaining ineligible for delivery.
                         image = location(pending_image, self.root)
-                        model, edited = pending_model, edited_pending
+                        model, edited, charge = pending_model, edited_pending, pending_charge
                     if state in {"planned", "passed", "review"}:
                         state = "generating" if state != "planned" else ("rework" if image else "planned")
             elif slot.get("rework") or slot.get("reviewNeeded"):
                 state = "rework"
-            pages.append((n, state, self._store_path(image), self._store_path(root) if image else None, model, edited))
+            pages.append((n, state, self._store_path(image), self._store_path(root) if image else None, model, edited, charge))
         return tuple(sorted(pages))
 
     def _delivery_model_sources(self, pages, work):
         if not work:
-            return {n: {self._image_digest(location(image, self.root)): (model, edited)}
-                    for n, _, image, _, model, edited in pages if image and (model or edited)}
+            return {n: {self._image_digest(location(image, self.root)): (model, edited, charge)}
+                    for n, _, image, _, model, edited, charge in pages if image and (model or edited or charge)}
         versions = {1: [mapping(work.get("cover"))]}
         for n, *_ in pages:
             if n != 1:
@@ -391,8 +411,8 @@ class Index:
                 digest = mapping(result.get("image")).get("sha256")
                 model = public_image_model(mapping(result.get("parameters")).get("model"))
                 edited = bool(result.get("correction"))
-                if (model or edited) and isinstance(digest, str):
-                    sources.setdefault(n, {})[digest] = (model, edited)
+                if (model or edited or recorded_charge(result)) and isinstance(digest, str):
+                    sources.setdefault(n, {})[digest] = (model, edited, recorded_charge(result))
         return sources
 
     def _registered(self, trashed):
@@ -474,15 +494,16 @@ class Index:
                     status = "planning"
                 if draft_info:
                     if not pages:
-                        pages = tuple((n, "planned", None, None, None, False)
+                        pages = tuple((n, "planned", None, None, None, False, None)
                                       for n, _ in enumerate(draft_info.get("pages", []), 1))
                     cover_job = location(entry.get("coverJob"), self.root)
-                    if status == "planning" and cover_job and cover_job.is_dir():
+                    if (status == "planning" or (work and not work.get("cover"))) and cover_job and cover_job.is_dir():
                         cover_journal = cover_job / "job.json"
                         cover_pages = self._job_pages(cover_job, self._json(cover_journal), errors)
                         cover = next((page for page in cover_pages if page[0] == 1), None)
                         if cover and cover[1] != "planned":
-                            status = "generating"
+                            if status == "planning":
+                                status = "generating"
                             if cover[1] in {"waiting", "rate_limited", "unconfirmed", "blocked"}:
                                 pages = (cover, *(page for page in pages if page[0] != 1))
                             if cover[2] and not any(n == 1 and image for n, _, image, *_ in pages):
@@ -601,7 +622,7 @@ class Index:
                                 "attention, summary, draft, archived_at, planning_input) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", values
                             )
                             conn.execute("DELETE FROM pages WHERE series_id=?", (key,))
-                            conn.executemany("INSERT INTO pages VALUES (?,?,?,?,?,?,?)",
+                            conn.executemany("INSERT INTO pages (series_id,number,status,image,image_root,image_model,image_edited,charged_credits) VALUES (?,?,?,?,?,?,?,?)",
                                              [(key,) + page for page in pages])
                 self._previous = (batches, series)
             self._synced = timestamp(datetime.now(timezone.utc).timestamp())
@@ -610,7 +631,7 @@ class Index:
         with self._lock:
             with closing(sqlite3.connect(self.db)) as conn, conn:
                 if not conn.execute("SELECT 1 FROM series WHERE id=? AND status='delivered'", (series_id,)).fetchone():
-                    raise LookupError("这套图文已不在成品库中")
+                    raise LookupError("这套图文已不在交付内容中")
                 if label:
                     conn.execute(
                         "INSERT INTO delivery_labels (series_id, label) VALUES (?, ?) "
@@ -689,14 +710,14 @@ class Index:
     def _remove_progress_entry(self, key, expected, manifests, move_to_trash):
         record = self._previous[1].get(key)
         if not record or record[0][5] == "trashed":
-            raise LookupError("这套图文已不在生成进度中")
+            raise LookupError("这套图文已不在任务中心中")
         values, _ = record
         status, updated_at = expected
         if (values[5], values[6]) != (status, updated_at):
             raise ValueError("图文已更新，请重新确认后再移除")
         if values[5] == "delivered":
             if move_to_trash is not None:
-                raise ValueError("这套图文已交付，请在成品库删除")
+                raise ValueError("这套图文已交付，请在交付内容删除")
             with closing(sqlite3.connect(self.db)) as conn, conn:
                 conn.execute("INSERT OR IGNORE INTO hidden_progress VALUES (?)", (key,))
             return
@@ -711,7 +732,7 @@ class Index:
         current = next((item for item in records(batch["series"])
                         if identity("registered", values[1], item.get("id")) == key), None)
         if not current or current.get("discardedAt"):
-            raise LookupError("这套图文已不在生成进度中")
+            raise LookupError("这套图文已不在任务中心中")
         if move_to_trash is not None:
             archive_dir = manifests / ".trash"
             archive_dir.mkdir(mode=0o700, exist_ok=True)
@@ -733,7 +754,7 @@ class Index:
     def _trash_indexed_delivery(self, series_id, updated_at, move_to_trash):
         item = self._previous[1].get(series_id)
         if not item or item[0][5] != "delivered":
-            raise LookupError("这套成品已不在成品库中")
+            raise LookupError("这套成品已不在交付内容中")
         values, _ = item
         if values[6] != updated_at:
             raise ValueError("成品已更新，请重新确认后再移除")
@@ -785,6 +806,12 @@ class Index:
             blocker = "当前版本尚未通过正式的整套质检。"
         elif not draft:
             blocker = "请先保存发布计划。"
+        elif work:
+            # Plans written directly by an Agent bypass the editor's save check.
+            try:
+                delivery.engines()[1].read_publication(draft)
+            except ValueError as error:
+                blocker = str(error)
         return {"draft": draft, "ready": not blocker, "blocker": blocker, "feedback": feedback, "versions": versions,
                 "token": identity(file_stamp(journal), file_stamp(draft) if draft else None, versions, feedback)}
 
@@ -793,7 +820,7 @@ class Index:
             self.sync()
             record = self._previous[1].get(key)
             if not record or key not in self._jobs:
-                raise LookupError("这套图文已不在生成进度中")
+                raise LookupError("这套图文已不在任务中心中")
             values, pages = record
             if action == "deliver" and values[5] == "delivered":
                 return self.snapshot()
@@ -822,17 +849,38 @@ class Index:
                                                            "imageVersion": review["versions"][page]}]}
                     track.save(manifest, {**batch, "series": [
                         {**item, **changes} if item is current else item for item in batch["series"]]})
+                try:
+                    library=track.storyboard_library
+                    if action=="deliver" and entry.get("draft"):
+                        library.save_pattern(self.root,values[2],entry["draft"],"已交付")
+                    if entry.get("draft"):
+                        library.record_feedback(self.root,key,page,review["versions"].get(page),action,note)
+                except (ValueError,OSError,TypeError,KeyError):
+                    logging.getLogger(__name__).warning("未能写入分镜复盘记录")
             self.sync()
             return self.snapshot()
 
+    def review_draft(self,key):
+        with self._lock:
+            job=self._jobs.get(key)
+            if job:
+                return job[1].get("draft")
+
+    def sketch_archive(self,key,number):
+        with self._lock:
+            job=self._jobs.get(key)
+            if job:
+                return track.storyboard_library.archived(self.root,job[1],number)
+
     def snapshot(self):
         with self._lock, closing(sqlite3.connect(self.db)) as conn:
+            hidden_remakes = {key for key, in conn.execute("SELECT batch_id FROM hidden_remake_batches")}
             hidden_progress = {key for key, in conn.execute("SELECT series_id FROM hidden_progress")}
             delivery_labels = dict(conn.execute("SELECT series_id, label FROM delivery_labels"))
             historical_summaries = self._json(self.root / "dashboard" / "series-summaries.json")
             batches = {
                 row[0]: dict(id=row[0], product=row[1], source=row[2], target=row[3],
-                             updatedAt=row[4], createdAt=row[5], seriesIds=[])
+                             updatedAt=row[4], createdAt=row[5], seriesIds=[], remakeHidden=row[0] in hidden_remakes)
                 for row in conn.execute("SELECT * FROM batches ORDER BY updated_at DESC, id")
             }
             series = {}
@@ -854,6 +902,8 @@ class Index:
                     series[key]["label"] = delivery_labels[key]
                 if attention:
                     series[key]["attention"] = attention
+                if draft and status in ("review","delivered","generating") and '"sketch"' in draft:
+                    series[key]["hasStoryboard"]=True
                 if draft and status == "planning":
                     series[key]["draft"] = json.loads(draft)
                     series[key]["draftVersion"] = identity({name: value for name, value in series[key]["draft"].items()
@@ -866,12 +916,14 @@ class Index:
                 products.add(product)
                 if batch_id in batches:
                     batches[batch_id]["seriesIds"].append(key)
-            for key, n, status, image, model, edited in conn.execute(
-                "SELECT series_id, number, status, image, image_model, image_edited FROM pages ORDER BY series_id, number"
+            for key, n, status, image, model, edited, charge in conn.execute(
+                "SELECT series_id, number, status, image, image_model, image_edited, charged_credits FROM pages ORDER BY series_id, number"
             ):
                 page = dict(number=n, status=status, image=bool(image))
                 if model:
                     page["imageModel"] = model
+                if charge is not None:
+                    page["chargedCredits"] = charge
                 if edited:
                     page["imageEdited"] = True
                 reason = self._submission_errors.get(key, {}).get(n)
@@ -886,6 +938,8 @@ class Index:
                         item["stage"] = "planned"
                     elif item.get("planningInput") and not item["planningInput"]["started"]:
                         item["stage"] = "pending"
+                if item["stage"] in ("review", "generating") and key in self._jobs:
+                    item["seriesId"] = self._jobs[key][1]["id"]
                 if item["stage"] == "review":
                     review = self._review(key, pages)
                     if review:
@@ -962,7 +1016,7 @@ class Index:
             self.sync()
             record = self._previous[1].get(key)
             if not record or key not in self._jobs:
-                raise LookupError("这套图文已不在生成进度中")
+                raise LookupError("这套图文已不在任务中心中")
             if progress_stage(record[0][5], record[1]) != "review":
                 raise ReviewConflict("当前阶段无法编辑发布计划，请刷新后查看")
             if not text.strip():

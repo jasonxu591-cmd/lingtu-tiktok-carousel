@@ -4,6 +4,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -31,6 +32,11 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def draft_hash(page):
+    if page is not None:
+        return hashlib.sha256(json.dumps(page, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def key(value):
     require(isinstance(value, str) and re.fullmatch(r"[\w-]{1,100}", value), "ID 须由文字、数字、下划线或连字符组成")
     return value
@@ -42,8 +48,18 @@ def required_text(data, fields):
 
 
 def validate_publication(publication):
-    require(re.findall(r"^## (.+)$", publication, re.M) == ["购物车标题", "发布内容"] and
-            publication.partition("## 发布内容")[2].strip(), "发布计划须包含购物车标题和发布内容")
+    require(publication.strip(), "发布计划不能为空。")
+
+
+def read_publication(path):
+    try:
+        publication = Path(path).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("请将发布计划保存为 UTF-8 编码。") from None
+    except OSError:
+        raise ValueError("无法读取发布计划，请检查文件后重新保存。") from None
+    validate_publication(publication)
+    return publication
 
 
 def put_new(path, data):
@@ -79,6 +95,62 @@ def checked(asset):
     path = Path(asset["path"])
     require(engine.sha(path) == asset["sha256"], "已归档图片被改动")
     return path
+
+
+def dependency_spec(page, number):
+    deps, waits = page.get("dependsOn"), page.get("waitOnly", [])
+    require(isinstance(deps, list) and all(type(i) is int and 1 <= i < number for i in deps)
+            and len(set(deps)) == len(deps), f"第 {number} 页须指定不重复的前页编号，独立页填 []")
+    require(isinstance(waits, list) and all(type(i) is int and i in deps for i in waits)
+            and len(set(waits)) == len(waits), f"第 {number} 页的 waitOnly 须为依赖页的子集")
+    refs = sorted(set(deps) - set(waits))
+    return dict(dependsOn=sorted(deps), waitOnly=sorted(waits), useCoverReference=1 in refs,
+                previous=[i for i in refs if i != 1])
+
+
+def page_spec(work, n):
+    slot = work["pages"][str(n)]
+    original = work["outline"][n - 1]
+    if slot.get("edit"):
+        return slot["edit"]
+    if slot.get("active") and "dependsOn" in original:
+        return {**original, **active(slot).get("dependencies", {})}
+    return original
+
+
+def prerequisites(work, n):
+    spec = page_spec(work, n)
+    if "dependsOn" in spec:
+        return spec["dependsOn"]
+    return ([1] if spec.get("useCoverReference", True) else []) + spec.get("previous", [])
+
+
+def waiting_for(work, n):
+    missing = []
+    for i in prerequisites(work, n):
+        if i == 1:
+            if not work.get("cover"):
+                missing.append(i)
+        else:
+            prior = work["pages"][str(i)]
+            if not prior.get("active") or any(prior.get(k) for k in ("pending", "reviewNeeded", "rework")):
+                missing.append(i)
+            else:
+                checked(active(prior)["image"])
+    return missing
+
+
+def invalidate_dependents(work, number):
+    affected = {number}
+    for n in range(number + 1, len(work["outline"]) + 1):
+        if "dependsOn" in work["outline"][n - 1] and affected.isdisjoint(prerequisites(work, n)):
+            continue
+        affected.add(n)
+        slot = work["pages"][str(n)]
+        if "dependsOn" in work["outline"][n - 1]:
+            require(not slot.get("pending"), f"第 {n} 页正在使用前序版本，请先恢复并完成该任务")
+        if slot.get("active"):
+            slot["reviewNeeded"] = True
 
 
 def source_photo(spec, product):
@@ -234,12 +306,25 @@ class Production:
         path = self.path("works", data["id"])
         batch = read(self.path("covers", data["batch"]))
         candidate = batch["candidates"][data["candidate"]]
-        require(candidate["selection"] == "confirmed", "请先人工确认首图")
+        confirmed = candidate["selection"] == "confirmed"
+        board = self.board_module()
+        saved = board.saved_pages(engine.BOARD_ROOT, data["id"]) if board else []
+        pages = data["outline"]
+        require(isinstance(pages, list) and all(isinstance(p, dict) for p in pages), "请提交逐页大纲")
+        plan = saved if any(isinstance(p, dict) and "dependsOn" in p for p in saved) else pages
+        planned = any("dependsOn" in p or "waitOnly" in p for p in plan)
+        if planned:
+            require(len(plan) == len(pages) and all(isinstance(p, dict) for p in plan), "请核对登记草案的页数和依赖")
+            pages = [{**page, **dependency_spec(plan[i], i+1)} for i, page in enumerate(pages)]
+        registered = (saved and data["batch"] == data["id"] and
+                      saved == board.saved_pages(engine.BOARD_ROOT, data["id"], data["candidate"]))
+        require(confirmed or (planned and (candidate.get("selectedCover") or registered)
+                              and candidate["selection"] == "unselected"), "请先人工确认首图")
         require(batch["test"] or read(self.path("patterns", candidate["pattern"]["id"],
                                                 candidate["pattern"]["version"]))["state"] == "enabled",
                 "正式新作品须使用已启用范式")
-        checked(candidate["result"]["image"])
-        pages = data["outline"]
+        if confirmed:
+            checked(candidate["result"]["image"])
         require(type(data["total"]) is int and 1 <= data["total"] <= 50 and len(pages) == data["total"], "大纲页数须与总页数一致，包含首图")
         roles = candidate["pattern"].get("spec", {}).get("pages")
         if candidate.get("selectedCover"):
@@ -269,12 +354,12 @@ class Production:
         record = {"schema": 2, "id": data["id"], "name": data["name"], "product": batch["product"],
                   "pattern": candidate["pattern"], "batch": batch["id"], "candidate": candidate["id"],
                   "study": batch["study"], "test": batch["test"],
-                  "targetLanguage": batch["targetLanguage"], "cover": candidate["result"], "outline": pages,
+                  "targetLanguage": batch["targetLanguage"], "cover": candidate["result"] if confirmed else None, "outline": pages,
                   "pages": {str(n): {"versions": []} for n in range(2, len(pages) + 1)},
                   "policy": policy, "date": date, "outputDir": str(output), "reviews": [],
                   "events": [], "revision": 1, "exports": []}
         put_new(path, record)
-        return {"work": str(path), "pages": len(pages), "next": "stage"}
+        return {"work": str(path), "pages": len(pages), "next": "schedule" if planned else "stage"}
 
     def slot(self, data):
         if data.get("batch"):
@@ -284,19 +369,118 @@ class Production:
             return path, record, slot, slot["spec"], slot["pattern"], None
         path = self.path("works", data["id"])
         record = read(path)
-        checked(record["cover"]["image"])
+        if record.get("cover"):
+            checked(record["cover"]["image"])
         n = data["page"]
         require(type(n) is int and str(n) in record["pages"], "只能处理第 2 页及之后的页面")
         slot = record["pages"][str(n)]
-        return path, record, slot, slot.get("edit", record["outline"][n - 1]), record["pattern"], n
+        return path, record, slot, page_spec(record, n), record["pattern"], n
+
+    def board_module(self):
+        bridge = engine.BOARD_ROOT / "dashboard/storyboard.py"
+        if bridge.is_file() and self.root == (engine.BOARD_ROOT / ".work/v2-production").resolve():
+            import importlib.util
+            module = importlib.util.spec_from_file_location("dashboard_storyboard", bridge)
+            storyboard = importlib.util.module_from_spec(module)
+            module.loader.exec_module(storyboard)
+            return storyboard
+
+    def board_page(self, record, number, slot):
+        storyboard = self.board_module()
+        draft_page = None
+        if storyboard:
+            draft_page = storyboard.saved_page(engine.BOARD_ROOT, record["id"], number or 1,
+                                               None if number else slot["id"])
+        return storyboard, draft_page
+
+    def schedule(self, data):
+        """Return runnable locators and existing jobs separately, under the workflow lock."""
+        path = self.path("works", data["id"])
+        work = read(path)
+        require(status(work) != "cover-rejected", "首图已驳回，请新建作品")
+        result = {k: [] for k in ("ready", "resume", "blocked", "done", "review")}
+        def enqueue(locator, slot):
+            if slot.get("pending"):
+                pending = slot["pending"]
+                job = read(Path(pending["job"]) / "job.json")
+                attempts = job["pages"][0]["attempts"]
+                attempt = attempts[-1] if attempts else {}
+                if pending.get("sourcePhoto"):
+                    step = "source-photo"
+                elif not attempts or (attempt.get("phase") == "prepared" and not attempt.get("ref")):
+                    step = "prepare"
+                elif (attempt.get("phase") == "prepared" and attempt.get("requestFile")
+                      and not any(attempt.get(k) for k in ("submissionStartedAt", "serverBatch", "remoteId", "task", "file"))):
+                    step = "submit"
+                else:
+                    step = "recover"
+                result["resume"].append({"item": locator, "job": pending["job"], "next": step})
+            else:
+                result["ready"].append(locator)
+
+        if not work.get("cover"):
+            batch = read(self.path("covers", work["batch"]))
+            candidate = batch["candidates"][work["candidate"]]
+            require(candidate["selection"] != "rejected", "首图已驳回，请新建作品")
+            if candidate["selection"] == "confirmed":
+                checked(candidate["result"]["image"])
+                work["cover"] = candidate["result"]
+                work["revision"] += 1
+                write(path, work)
+            elif candidate.get("result"):
+                result["review"].append(1)
+            else:
+                enqueue(dict(batch=work["batch"], candidate=work["candidate"]), candidate)
+        if work.get("cover"):
+            checked(work["cover"]["image"])
+            result["done"].append(1)
+        for n in range(2, len(work["outline"]) + 1):
+            slot = work["pages"][str(n)]
+            locator = dict(id=work["id"], page=n)
+            missing = waiting_for(work, n)
+            if slot.get("pending"):
+                enqueue(locator, slot)
+            elif missing:
+                result["blocked"].append(dict(page=n, waitingFor=missing))
+            elif slot.get("rework") or not slot.get("active"):
+                enqueue(locator, slot)
+            elif slot.get("reviewNeeded"):
+                result["review"].append(n)
+            else:
+                result["done"].append(n)
+        if data.get("stageReady") is True:
+            result["staged"] = [{"item": item, **self.stage(item)} for item in result["ready"]]
+        return result
 
     def stage(self, data):
         path, record, slot, spec, pattern, number = self.slot(data)
+        if number and "dependsOn" in spec:
+            require(status(record) != "cover-rejected", "首图已驳回，请新建作品")
+            missing = waiting_for(record, number)
+            require(not missing, f"第 {number} 页仍需等待 {missing} 通过质检")
+        storyboard, draft_page = self.board_page(record, number, slot)
+        if number and draft_page and "dependsOn" in draft_page and not slot.get("active"):
+            require(dependency_spec(draft_page, number) == dependency_spec(spec, number),
+                    "策划依赖已修改，请先核对原大纲")
         if slot.get("pending"):
             pending = slot["pending"]
             plan = read(Path(pending["job"]) / "plan.json")
-            return {"job": pending["job"], "reused": True, "references": plan["pages"][0].get("references", []),
-                    "mode": "source-photo" if pending.get("sourcePhoto") else "generate"}
+            if pending.get("draftHash") != draft_hash(draft_page) and not pending.get("sourcePhoto"):
+                archive = Path(pending["job"])
+                require(archive.resolve().parent == self.root / "jobs" / ("works" if number else "covers") / record["id"]
+                        and not archive.is_symlink(), "请核对原任务目录")
+                previous = read(archive / "job.json")
+                attempts = previous["pages"][0]["attempts"]
+                require(not previous.get("authorization") and all(
+                    a["phase"] == "prepared" and not any(a.get(k) for k in
+                    ("submissionStartedAt", "serverBatch", "remoteId", "task", "file")) for a in attempts),
+                    "草图已变化，已有授权或提交记录，请先核对原任务")
+                archive.rename(archive.with_name(archive.name + "-draft-" + uuid.uuid4().hex))
+                slot.pop("pending")
+                write(path, record)
+            else:
+                return {"job": pending["job"], "reused": True, "references": plan["pages"][0].get("references", []),
+                        "mode": "source-photo" if pending.get("sourcePhoto") else "generate"}
         if number is None:
             require(not slot.get("result"), "候选已完成，追加候选请另建批次")
         else:
@@ -314,6 +498,10 @@ class Production:
         page = {"number": 1, "displayNumber": number or 1, "purpose": spec["purpose"],
                 "text": spec["text"], "noOverlay": not spec["text"].strip(), "productVisible": visible}
         refs = []
+        if draft_page:
+            text = draft_page["copy"]
+            page.update(text="" if text == "无" else text, noOverlay=text == "无",
+                        purpose=draft_page["purpose"])
         if photo is not None:
             page["sourcePhoto"] = photo["path"]
         else:
@@ -326,10 +514,19 @@ class Production:
                 refs = [{"role": "product", "path": p} for p in dict.fromkeys(selected)]
             else:
                 require(not spec.get("productImages"), "无商品页不能附商品参考图")
+            if draft_page:
+                saved_pages = storyboard.saved_pages(engine.BOARD_ROOT,record["id"],None if number else slot["id"])
+                report = storyboard.preflight({"pages":saved_pages})[(number or 1)-1]
+                require(not report["errors"], "请先调整分镜："+"；".join(report["errors"]))
+                page["storyboardChecks"] = report
+                sketch_path, directions, page["sketch"] = storyboard.compile_page(draft_page, path.parent / "assets")
+                refs.append({"role": "sketch", "path": sketch_path})
+                # The PNG locks any detailed model geometry. Keep repeated job snapshots compact.
+                page["sketch"]["layers"] = [layer[:6] for layer in page["sketch"]["layers"]]
             if selected_cover:
-                refs.append({"role": "selected-cover", "path": str(checked(selected_cover))})
+                refs.append({"role": "style" if draft_page else "selected-cover", "path": str(checked(selected_cover))})
             elif number is None and spec.get("usePatternCover"):
-                refs.append({"role": "layout", "path": str(checked(pattern["cover"]))})
+                refs.append({"role": "style" if draft_page else "layout", "path": str(checked(pattern["cover"]))})
             if number is not None:
                 use_cover_reference = spec.get("useCoverReference", True)
                 require(type(use_cover_reference) is bool, "首图参考须为布尔值")
@@ -341,7 +538,8 @@ class Production:
                     require(type(previous) is int and 2 <= previous < number, "前序参考只能使用已完成的前序页")
                     earlier = record["pages"][str(previous)]
                     require(not earlier.get("reviewNeeded") and not earlier.get("rework"), "前序页有待复核或返工")
-                    refs.append({"role": "continuity", "path": str(checked(active(earlier)["image"]))})
+                    prior = active(earlier)
+                    refs.append({"role": "continuity", "path": str(checked(prior.get("baseImage") or prior["image"]))})
             if selected_cover:
                 prompt = ["以已选封面的构图、场景、主体关系和视觉风格为参考，重新生成清晰完整的无字封面，重建细节、纹理和光影。"]
                 if visible:
@@ -362,7 +560,15 @@ class Production:
                 prompt.append(f"本页是成品第 {number} 页。按本页提示重新生成完整画面。")
                 if spec.get("role") == "证明":
                     prompt.append("据已有资料说明已核实的信息，不能生成或冒充实拍、对比结果或效果证明。")
-            page.update(prompt="\n".join([*prompt, spec["prompt"]]), references=refs)
+            if draft_page:
+                if selected_cover:
+                    prompt[0] = "按草图重绘完整无字画面，原切片仅参考场景与风格。"
+                prompt.append(spec["prompt"])
+                if draft_page["visual"] not in spec["prompt"] and not slot.get("edit"):
+                    prompt.append("策划场景与动作（位置、尺寸以末尾草图为准）：" + draft_page["visual"])
+                page.update(prompt="\n".join([*prompt, directions]), references=refs)
+            else:
+                page.update(prompt="\n".join([*prompt, spec["prompt"]]), references=refs)
         plan = {"productionV2": True, "targetLanguage": record["targetLanguage"], "productLocks": product["locks"], "pages": [page]}
         job = self.root / "jobs" / ("works" if number is not None else "covers") / record["id"] / (
             f"p{number:02d}-v{len(slot['versions'])+1:02d}" if number is not None else slot["id"])
@@ -376,13 +582,16 @@ class Production:
             engine.initialize(SimpleNamespace(job=job, plan_file=plan_path, output_dir=self.root / "unused-engine-exports"))
         engine.execute(SimpleNamespace(command="approve-plan", job=job))
         slot["pending"] = {"job": str(job), "createdAt": now()}
+        if draft_page:
+            slot["pending"]["draftHash"] = draft_hash(draft_page)
         if photo is not None:
             engine.execute(SimpleNamespace(command="attempt", job=job, page=1, reason=None, revision_file=None))
             slot["pending"]["sourcePhoto"] = photo
         if selected_cover:
             slot["spec"] = spec
         write(path, record)
-        return {"job": str(job), "references": refs, "mode": "source-photo" if photo else "generate"}
+        return {"job": str(job), "references": refs, "mode": "source-photo" if photo else "generate",
+                **({"storyboardChecks":page["storyboardChecks"]} if "storyboardChecks" in page else {})}
 
     def collect(self, data):
         path, record, slot, _, pattern, number = self.slot(data)
@@ -437,15 +646,19 @@ class Production:
             slot["result"] = result
         else:
             next_step = "suite-review"
+            if "dependsOn" in record["outline"][number - 1]:
+                if request is not None and file.get("path"):
+                    result["baseImage"] = image(file["path"], path.parent / "assets", file["sha256"], detect_format=True)
+                applied = page_spec(record, number)
+                result["dependencies"] = dependency_spec(applied, number)
             slot["versions"].append(result)
             slot["active"] = len(slot["versions"])
             slot.pop("rework", None)
             slot.pop("edit", None)
             slot.pop("reviewNeeded", None)
             record["revision"] += 1
-            for n, downstream in record["pages"].items():
-                if int(n) > number and downstream.get("active"):
-                    downstream["reviewNeeded"] = True
+            if len(slot["versions"]) > 1 or "dependsOn" not in record["outline"][number - 1]:
+                invalidate_dependents(record, number)
         write(path, record)
         return {"image": result["image"], "page": number or 1, "next": next_step}
 
@@ -453,7 +666,8 @@ class Production:
         path = self.path("works", data["id"])
         work = read(path)
         require(status(work) != "cover-rejected", "首图已驳回，请新建作品")
-        checked(work["cover"]["image"])
+        if work.get("cover"):
+            checked(work["cover"]["image"])
         required_text(data, ("reason",))
         numbers = data["pages"]
         require(numbers and len(set(numbers)) == len(numbers) and all(type(n) is int and str(n) in work["pages"] for n in numbers),
@@ -462,17 +676,21 @@ class Production:
             slot = work["pages"][str(number)]
             require(not slot.get("pending"), "请先恢复当前出图任务")
             require(slot.get("active"), "指定页尚无可用版本")
+            if action == "retain" and "dependsOn" in work["outline"][number - 1]:
+                require(not waiting_for(work, number), "请先复核所依赖的页面")
             if action == "rework":
                 slot["rework"] = data["reason"]
                 edits = data.get("edits", {})
                 if str(number) in edits:
-                    edit = {**work["outline"][number - 1], **edits[str(number)], "number": number}
+                    edit = {**page_spec(work, number), **edits[str(number)], "number": number}
                     require(isinstance(edit.get("text"), str), "续写页须明确文案，无字用空字符串")
                     if source_photo(edit, work["product"]) is None:
                         required_text(edit, ("prompt",))
                     original = work["outline"][number - 1]
                     require(edit["purpose"] == original["purpose"] and edit.get("role") == original.get("role"),
                             "单页返工沿用已锁定的大纲职责")
+                    if "dependsOn" in original:
+                        edit.update(dependency_spec(edit, number))
                     slot["edit"] = edit
             elif action == "rollback":
                 version = data["versions"][str(number)]
@@ -485,9 +703,7 @@ class Production:
                 require(slot.get("reviewNeeded") and not slot.get("rework"), "该页不处于可保留的待复核状态")
                 slot.pop("reviewNeeded")
             if action != "retain":
-                for later, other in work["pages"].items():
-                    if int(later) > number and other.get("active"):
-                        other["reviewNeeded"] = True
+                invalidate_dependents(work, number)
         work["revision"] += 1
         work["events"].append({"action": action, "pages": numbers, "versions": data.get("versions"),
                                "reason": data["reason"], "at": now()})
@@ -495,7 +711,7 @@ class Production:
         return {"revision": work["revision"]}
 
     def prepare(self, data):
-        _, _, slot, _, _, _ = self.slot(data)
+        _, record, slot, _, _, number = self.slot(data)
         require(slot.get("pending"), "请先执行 stage")
         require(not slot["pending"].get("sourcePhoto"), "本地底图页直接执行 compose，无需 prepare")
         directory = Path(slot["pending"]["job"])
@@ -505,7 +721,11 @@ class Production:
             attempt = engine.current(job["pages"][0])
             if attempt.get("ref"):
                 return {"job": str(directory), "reuse": True, "next": "submit-or-get"}
+        _, current_draft = self.board_page(record, number, slot)
+        require(slot["pending"].get("draftHash") == draft_hash(current_draft), "草图已更新，请重新执行 stage 并核对参考图")
         plan = job["plan"]["pages"][0]
+        if plan.get("sketch"):
+            require(data.get("size") == plan["sketch"]["ratio"], "请使用草图画幅 " + plan["sketch"]["ratio"])
         bindings = data["bindings"]
         require(set(bindings) == {r["path"] for r in plan["references"]}, "请为每张已锁定的参考图提供 URL")
         cli = Path(data["cli"]).expanduser()
@@ -550,14 +770,24 @@ class Production:
         require(cli.is_absolute() and cli.is_file(), "请使用检查得到的 CLI 绝对路径")
         with engine.workflow_lock(self.root):
             items = []
-            for locator in data["items"]:
-                _, _, slot, _, _, _ = self.slot(locator)
+            locators = data.get("items")
+            if locators is None and operation == "submit" and data.get("id"):
+                jobs = self.schedule({"id": data["id"]})["resume"]
+                locators = [job["item"] for job in jobs if job["next"] == "submit"]
+                if not locators:
+                    return {"items": []}
+            require(isinstance(locators, list), "请提供页面列表或待提交作品 ID")
+            for locator in locators:
+                _, record, slot, _, _, number = self.slot(locator)
                 require(slot.get("pending"), "请先建档和 prepare，再批量生成")
                 directory = slot["pending"]["job"]
                 job = engine.execute(SimpleNamespace(command="show", job=directory))
                 attempt = engine.current(job["pages"][0])
                 require(attempt.get("ref") and attempt.get("requestFile"), "所选页面尚未完成 prepare")
                 if operation == "submit" and attempt["phase"] == "prepared":
+                    _, latest = self.board_page(record, number, slot)
+                    require(slot["pending"].get("draftHash") == draft_hash(latest),
+                            "草图已更新，请按当前草图重新执行 stage 和 prepare")
                     for asset in job["assets"].values():
                         expiry = asset.get("expiresAt")
                         if expiry:
@@ -649,9 +879,7 @@ class Production:
                 if 1 not in pages:
                     for n in pages:
                         work["pages"][str(n)]["rework"] = item["reason"]
-                        for later, downstream in work["pages"].items():
-                            if int(later) > n and downstream.get("active"):
-                                downstream["reviewNeeded"] = True
+                        invalidate_dependents(work, n)
             work["reviews"].append({"stage": "human", "at": now(), "revision": work["revision"],
                                     "images": item["images"], "decision": decision,
                                     "reason": item.get("reason"), "pages": item.get("pages"),
@@ -660,6 +888,11 @@ class Production:
         for path, work in changes:
             write(path, work)
         return {"saved": [w["id"] for _, w in changes]}
+
+    def check_publication(self, data):
+        path = self.path("works", data["id"]).with_name("发布计划.md")
+        read_publication(path)
+        return {"id": data["id"], "valid": True}
 
     def export(self, data, preview, *, confirmed=False):
         path = self.path("works", data["id"])
@@ -674,8 +907,7 @@ class Production:
         require(name, "系列名称无效")
         publication = None
         if not preview:
-            publication = Path(data["publication"]).read_text(encoding="utf-8")
-            validate_publication(publication)
+            publication = read_publication(data["publication"])
         output = self.root / "previews" / work["id"] if preview else Path(work["outputDir"])
         if work["test"] and not preview:
             require(self.root / "test-deliveries" in output.parents, "测试作品须交付到 test-deliveries 内的独立目录")
@@ -745,7 +977,7 @@ class Production:
         screened = sum(bool(c["selection"] != "unselected" or c.get("screenedAt")) for c in finished)
         confirmed = sum(c["selection"] == "confirmed" for c in finished)
         rejected = sum(c["selection"] == "rejected" for c in finished)
-        complete = [w for w in works if all(s.get("active") for s in w["pages"].values())]
+        complete = [w for w in works if w.get("cover") and all(s.get("active") for s in w["pages"].values())]
         accepted = sum(status(w) == "ready" for w in complete)
         delivered = sum(any(e["kind"] == "delivery" and e.get("completedAt") for e in w["exports"]) for w in works)
         job_dirs = [self.root / "jobs" / area / record["id"]
@@ -781,7 +1013,7 @@ class Production:
                 for c in batch["candidates"].values()]}
         work = read(self.path("works", data["id"]))
         return {"id": work["id"], "status": status(work), "revision": work["revision"],
-                "images": images(work, require_complete=False), "cover": work["cover"]["image"],
+                "images": images(work, require_complete=False), "cover": (work.get("cover") or {}).get("image"),
                 "pages": [{"number": int(n), "image": active(p)["image"] if p.get("active") else None,
                            "version": p.get("active"), "versions": len(p["versions"]),
                            "rework": p.get("rework"), "reviewNeeded": bool(p.get("reviewNeeded")),
@@ -794,7 +1026,7 @@ def active(slot):
 
 
 def images(work, require_complete=True):
-    assets = [work["cover"]["image"]]
+    assets = [(work.get("cover") or {}).get("image")]
     for slot in work["pages"].values():
         if require_complete:
             require(not slot.get("rework") and not slot.get("reviewNeeded") and not slot.get("pending"), "有页面待返工、生成或复核")
@@ -812,6 +1044,8 @@ def matched_review(work, data):
 
 
 def status(work):
+    if not work.get("cover"):
+        return "in-production"
     reviews = [r for r in work["reviews"] if r["revision"] == work["revision"]]
     human = next((r for r in reversed(reviews) if r["stage"] == "human"), {})
     if human.get("decision") == "rework" and 1 in (human.get("pages") or []):
@@ -831,8 +1065,8 @@ def status(work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("extract", "lifecycle", "product", "covers", "select", "screen", "start",
-                                           "stage", "prepare", "render", "collect", "rework", "rollback", "retain",
-                                           "suite-review", "accept", "preview", "deliver", "metrics", "show"))
+                                           "schedule", "stage", "prepare", "render", "collect", "rework", "rollback", "retain",
+                                           "suite-review", "accept", "preview", "check-publication", "deliver", "metrics", "show"))
     parser.add_argument("--root", required=True)
     parser.add_argument("--input", required=True)
     args = parser.parse_args()

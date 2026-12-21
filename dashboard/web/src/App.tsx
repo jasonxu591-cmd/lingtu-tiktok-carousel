@@ -1,4 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { ReleaseUpdate } from "./ReleaseUpdate"
+import { Remakes } from "./Remakes"
+import { CoverPlanning } from "./CoverPlanning"
+import { Select } from "./Select"
+import { Activity, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import useSWR from "swr"
 import {
   ArrowUpToLine,
@@ -10,10 +14,9 @@ import { AutoPublishing } from "./AutoPublishing"
 import { AutoPublishSubmit } from "./AutoPublishSubmit"
 import { CliAuthorizations } from "./CliAuthorizations"
 import { CliStatus, refreshCliStatus } from "./CliStatus"
-import { CoverPlanning } from "./CoverPlanning"
 import { ImageModelSelect } from "./ImageModelSelect"
 import { Library } from "./Library"
-import { GuideButton, OnboardingDialog, type GuideView } from "./OnboardingGuide"
+import { GuideButton, type GuideView } from "./OnboardingGuide"
 import { ProductLibrary } from "./ProductLibrary"
 import { Progress } from "./Progress"
 import { SeriesDialog } from "./SeriesDialog"
@@ -23,17 +26,33 @@ type View =
   | "library"
   | "progress"
   | "cover-planning"
+  | "remakes"
   | "product-library"
   | "authorizations"
   | "auto-publishing"
   | "auto-publish-submit"
+
+const methods = [
+  { value: "cover-planning", label: "灵感创作" },
+  { value: "remakes", label: "爆款复刻" },
+] as const
+type Method = typeof methods[number]["value"]
+const preferenceKey = "lingtu.creation.lastMethod"
+function readMethod() {
+  try {
+    const saved = localStorage.getItem(preferenceKey)
+    return methods.find(option => option.value === saved)?.value
+  } catch {
+    return undefined
+  }
+}
 
 const defaultView: View = "product-library"
 
 function locationView(): View | null {
   const hash = window.location.hash.slice(1)
   return hash === "library" || hash === "progress" ||
-    hash === "cover-planning" || hash === "product-library" || hash === "authorizations" ||
+    hash === "remakes" || hash === "cover-planning" || hash === "product-library" || hash === "authorizations" ||
     hash === "auto-publishing" || hash === "auto-publish-submit"
     ? hash : null
 }
@@ -61,7 +80,6 @@ export function App() {
   const [product, setProduct] = useState("")
   const [selected, setSelected] = useState<string | null>(null)
   const [showBackToTop, setShowBackToTop] = useState(false)
-  const [guideOpen, setGuideOpen] = useState(false)
   const [notification, setNotification] = useState<{ id: number; message: string; tone: "success" | "warning" } | null>(null)
 
   const headerRef = useRef<HTMLElement>(null)
@@ -111,7 +129,25 @@ export function App() {
     board?.batches.find((batch) => batch.id === selectedSeries.batchId)?.source ||
     board?.batches.find((batch) => batch.seriesIds.includes(selectedSeries.id))?.source
   )
-  const coverPlanning = activeView === "cover-planning"
+  const method = activeView === "cover-planning" || activeView === "remakes" ? activeView : undefined
+  const [lastMethod, setLastMethod] = useState(readMethod)
+  const positions = useRef<Partial<Record<Method, number>>>({})
+  useLayoutEffect(() => {
+    if (!method) {
+      positions.current = {}
+      return
+    }
+    setLastMethod(method)
+    try {
+      localStorage.setItem(preferenceKey, method)
+    } catch {
+      // Keep the choice in memory when browser storage is disabled.
+    }
+    window.scrollTo(0, positions.current[method] ?? 0)
+    const save = () => { positions.current[method] = window.scrollY }
+    window.addEventListener("scroll", save, { passive: true })
+    return () => window.removeEventListener("scroll", save)
+  }, [method])
   const productLibrary = activeView === "product-library"
   const library = activeView === "library"
   const authorizations = activeView === "authorizations"
@@ -121,18 +157,18 @@ export function App() {
   function notify(message: string, tone: "success" | "warning" = "success") {
     setNotification((previous) => ({ id: (previous?.id ?? 0) + 1, message, tone }))
   }
-  function go(next: View, filter?: string) {
+  function go(destination: View | "creation-center", filter?: string) {
+    const next = destination === "creation-center" ? lastMethod ?? "cover-planning" : destination
     setView(next)
     setSelected(null)
     if (filter !== undefined) setProduct(filter)
     if (locationView() !== next) {
       window.location.hash = next
-      window.scrollTo(0, 0)
+      if (next !== "cover-planning" && next !== "remakes") window.scrollTo(0, 0)
     }
   }
-  async function savePlanningBatch(next: Board, count: number) {
+  async function savePlanningBatch(next: Board) {
     await mutate(next, { revalidate: false })
-    notify(count ? `已将 ${count} 张封面加入待策划` : "所选封面已登记")
   }
   const brand = (
     <>
@@ -145,14 +181,17 @@ export function App() {
     <div className="workbench min-h-svh">
       <header className="site-header" ref={headerRef}>
         <div className="header-inner">
-          <button
-            type="button"
-            className="brand"
-            aria-label="灵途图文工作台，返回产品库"
-            onClick={() => go("product-library")}
-          >
-            {brand}
-          </button>
+          <div className="brand-group">
+            <button
+              type="button"
+              className="brand"
+              aria-label="灵途图文工作台，返回产品库"
+              onClick={() => go("product-library")}
+            >
+              {brand}
+            </button>
+            <ReleaseUpdate />
+          </div>
           <nav className="main-nav" aria-label="工作台导航">
             <button
               className="nav-item"
@@ -161,37 +200,23 @@ export function App() {
             >
               产品库
             </button>
-            <button
-              className="nav-item"
-              aria-current={coverPlanning ? "page" : undefined}
-              onClick={() => go("cover-planning")}
-            >
-              封面策划
-            </button>
+            <Select label="创作中心" selectedLabel="创作中心" navigation={{ current: !!method }}
+              value={method ?? lastMethod ?? ""} options={methods}
+              onChange={value => go(value === "remakes" ? "remakes" : "cover-planning")} />
             <button
               className="nav-item"
               aria-current={activeView === "progress" ? "page" : undefined}
               onClick={() => go("progress")}
             >
-              生成进度
+              任务中心
               {activeCount > 0 && <span className="nav-count">{activeCount}</span>}
             </button>
             <button
               className="nav-item"
-              aria-current={library ? "page" : undefined}
+              aria-current={library || autoPublishing || autoPublishSubmit ? "page" : undefined}
               onClick={() => go("library", "")}
             >
-              成品库
-            </button>
-            <button
-              className="nav-item"
-              aria-current={autoPublishing || autoPublishSubmit ? "page" : undefined}
-              onClick={() => {
-                setAutoPublishingTab("accounts")
-                go("auto-publishing")
-              }}
-            >
-              自动发布
+              交付内容
             </button>
           </nav>
           <div className="header-actions">
@@ -203,14 +228,14 @@ export function App() {
             )}
             <ImageModelSelect onError={(message) => notify(message, "warning")} />
             <CliStatus active={authorizations} onOpen={() => go("authorizations")} />
-            <GuideButton onOpen={() => setGuideOpen(true)} />
+            <GuideButton />
           </div>
         </div>
       </header>
       <main aria-label={
         authorizations ? "授权信息"
           : autoPublishing || autoPublishSubmit ? "自动发布"
-          : coverPlanning ? "封面策划"
+          : method ? methods.find(option => option.value === method)?.label
           : productLibrary ? "产品库"
           : undefined
       }>
@@ -237,9 +262,15 @@ export function App() {
             }}
             onSubmitted={() => setPublishSelection([])}
           />
-        ) : coverPlanning ? (
-          <CoverPlanning board={board} onSuccess={notify} onEnter={savePlanningBatch}
-            onNavigate={(view: GuideView) => go(view)} />
+        ) : method ? (
+          <>
+            <Activity mode={method === "cover-planning" ? "visible" : "hidden"}>
+              <CoverPlanning board={board} onSuccess={notify} onNavigate={go} />
+            </Activity>
+            <Activity mode={method === "remakes" ? "visible" : "hidden"}>
+              <Remakes board={board} onSave={savePlanningBatch} onNotify={notify} onNavigate={go} />
+            </Activity>
+          </>
         ) : productLibrary ? (
           <ProductLibrary board={board} onNotify={notify} onNavigate={(view: GuideView) => go(view)} />
         ) : (
@@ -278,9 +309,8 @@ export function App() {
                   onBoardChange={(next) => { void mutate(next, { revalidate: false }) }}
                 />
               ) : (
-                <Progress series={progress} onSelect={setSelected} onSuccess={notify}
+                <Progress batches={board.batches} series={progress} onSelect={setSelected} onSuccess={notify}
                   onNavigate={(view: GuideView) => go(view)}
-                  onOpenGuide={() => setGuideOpen(true)}
                   onBoardChange={(next) => { void mutate(next, { revalidate: false }) }} />
               ))}
           </div>
@@ -313,14 +343,6 @@ export function App() {
       {selectedSeries && (
         <SeriesDialog key={selectedSeries.id} series={selectedSeries} source={selectedSource}
           onClose={() => setSelected(null)} onBoardChange={(next) => { void mutate(next, { revalidate: false }) }} />
-      )}
-      {guideOpen && (
-        <OnboardingDialog
-          board={board}
-          onNavigate={(view) => go(view)}
-          onNotify={notify}
-          onClose={() => setGuideOpen(false)}
-        />
       )}
     </div>
   )

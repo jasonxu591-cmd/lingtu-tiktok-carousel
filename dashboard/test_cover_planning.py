@@ -183,6 +183,34 @@ class CoverPlanningTest(unittest.TestCase):
             self.assertEqual(set(items), {1, 3, 16})
             self.assertEqual(items[3]["draft"]["pages"], draft_edit["pages"])
 
+    def test_agent_claim_starts_only_selected_covers_once(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            grid_id = "a" * 32
+            buffer = BytesIO()
+            Image.new("RGB", (40, 40)).save(buffer, format="PNG")
+            codes = cover_planning.save_grid(root, grid_id, buffer.getvalue())
+            product = "测试商品"
+            (root / "产品素材" / product).mkdir(parents=True)
+            request = dict(gridId=grid_id, product=product, idea="夜间", codes=[codes[2], codes[3]])
+            with self.assertRaises(cover_planning.GridConflict):
+                cover_planning.claim_covers(root, {**request, "gridId": "b" * 32})
+            self.assertEqual(cover_planning.candidate_codes(root, grid_id, codes), codes)
+            result = cover_planning.claim_covers(root, request)
+            self.assertEqual(result, {"batch": f"cover-{grid_id}", "series": ["s02", "s03"], "added": 2})
+            self.assertEqual(cover_planning.claim_covers(root, request)["added"], 0)
+            cover_planning.register_batch(root, grid_id, product, "", [4, 5])
+            more = cover_planning.claim_covers(root, {**request, "codes": [codes[3], codes[4], codes[6]]})
+            self.assertEqual(more["added"], 1)
+            index = Index(root)
+            index.sync()
+            items = index.snapshot()["series"]
+            self.assertEqual(len(items), 5)
+            self.assertEqual({item["name"]: item["stage"] for item in items},
+                             {codes[i]: "pending" if i == 5 else "planning" for i in range(2, 7)})
+            self.assertEqual(set(cover_planning.candidate_codes(root, grid_id, codes)),
+                             set(codes) - set(range(2, 7)))
+
     def test_deleted_planning_series_does_not_return_to_candidates(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

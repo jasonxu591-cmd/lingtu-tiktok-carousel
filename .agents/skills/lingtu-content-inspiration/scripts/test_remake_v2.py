@@ -12,6 +12,22 @@ import remake_workflow as engine
 
 
 class ProductionTest(unittest.TestCase):
+    def test_check_publication(self):
+        plan = self.production.path("works", "sample").with_name("发布计划.md")
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        for content in ("Body #tag", "## 正文与标签\nBody", "## 发布内容\nBody\n## 标签"):
+            plan.write_text(content)
+            self.assertTrue(self.production.check_publication({"id": "sample"})["valid"])
+        for content in ("", " \t\n"):
+            plan.write_text(content)
+            with self.assertRaisesRegex(ValueError, "发布计划不能为空"):
+                self.production.check_publication({"id": "sample"})
+        plan.write_bytes(b"\xff")
+        with self.assertRaisesRegex(ValueError, "UTF-8"):
+            self.production.check_publication({"id": "sample"})
+        plan.write_text("## 购物车标题\n\n## 发布内容\nBody")
+        self.assertTrue(self.production.check_publication({"id": "sample"})["valid"])
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -78,7 +94,7 @@ class ProductionTest(unittest.TestCase):
             engine.write_private(request, dict(prompt=spec["prompt"], model="local-fixture", size="9:16",
                                                quality="fixture", resolution="1K", n=1))
             record["pages"][0]["attempts"].append(dict(
-                id="fixture", file=dict(savedPath=str(photo), layout={"font": "fixture"}, savedSha256=engine.sha(photo)),
+                id="fixture", file=dict(path=str(photo), sha256=engine.sha(photo), savedPath=str(photo), layout={"font": "fixture"}, savedSha256=engine.sha(photo)),
                 requestFile=str(request), submissionStartedAt=v2.now(), task={"chargedCredits": "1.0"},
                 review=dict(decision="pass", imageSha256=engine.sha(photo))))
         return self.production.collect(item)["image"]
@@ -154,6 +170,78 @@ class ProductionTest(unittest.TestCase):
                 self.assertEqual(Path(base["path"]).suffix, ".jpg")
                 page_two = self.production.stage({"id": work["id"], "page": 2})
                 self.assertIn({"role": "continuity", "path": base["path"]}, page_two["references"])
+
+    def start_parallel(self, graph):
+        self.lifecycle("angles", "enabled")
+        variant = dict(idea="hook", purpose="scene", text="", selectedCover=str(self.photo),
+                       prompt="room", productVisible=False)
+        self.production.covers(dict(batch="plan", product="dog", productVersion="v1", total=1,
+                                    patterns=[dict(id="angles", version="v1", variants=[variant])]))
+        self.production.start(dict(id="series", batch="plan", candidate="c001", name="sample",
+                                   total=len(graph), outputDir=str(self.root / "output"), date="2026-12-05",
+                                   outline=[dict(number=i, purpose="test", prompt="scene", text="", **spec)
+                                            for i, spec in enumerate(graph, 1)]))
+
+    def test_parallel_branches_and_targeted_rework(self):
+        self.start_parallel([dict(dependsOn=deps) for deps in ([], [], [2], [1, 2], [3])] +
+                            [dict(dependsOn=[2], waitOnly=[2])])
+        prod = self.production
+        work = dict(id="series")
+        cover = dict(batch="plan", candidate="c001")
+        two, three, four, five, six = [dict(**work, page=i) for i in range(2, 7)]
+        first = prod.schedule(dict(**work, stageReady=True))
+        self.assertEqual(first["ready"], [cover, two])
+        self.assertEqual([r["role"] for r in first["staged"][1]["references"]], ["product"])
+        self.assertEqual(len(prod.schedule(work)["resume"]), 2)
+        with self.assertRaises(ValueError):
+            prod.stage(three)
+        self.finish_image(two, "green")
+        self.assertIsNone(prod.show(work)["cover"])
+        self.assertEqual(prod.schedule(work)["ready"], [three, six])
+        self.assertEqual([r["role"] for r in prod.stage(six)["references"]], ["product"])
+        self.finish_image(six, "yellow")
+        self.finish_image(three, "orange")
+        self.assertEqual(prod.schedule(work)["ready"], [five])
+        self.finish_image(five, "brown")
+        self.finish_image(cover, "blue")
+        self.assertEqual(prod.schedule(work)["ready"], [four])
+        self.assertEqual([r["role"] for r in prod.stage(four)["references"]].count("continuity"), 2)
+        self.finish_image(four, "red")
+        self.assertEqual(prod.schedule(work)["done"], list(range(1, 7)))
+        self.assertEqual(prod.show(work)["status"], "awaiting-ai")
+        prod.revise(dict(**work, pages=[3], reason="pose"), "rework")
+        self.assertEqual(prod.schedule(work)["done"], [1, 2, 4, 6])
+        self.finish_image(three, "pink")
+        self.assertEqual(prod.schedule(work)["review"], [5])
+
+    def test_submit_ready_jobs_once_in_parallel(self):
+        from threading import Barrier
+        self.start_parallel([dict(dependsOn=[]) for _ in range(3)])
+        prod = self.production
+        entries = prod.schedule(dict(id="series", stageReady=True))["staged"]
+        for entry in entries:
+            job = Path(entry["job"])
+            with engine.journal(job) as (_, record):
+                request = job / "fixture-request.json"
+                engine.write_private(request, {"resolution": "1K"})
+                record["pages"][0]["attempts"].append(
+                    dict(phase="prepared", ref="fixture", requestFile=str(request)))
+        barrier = Barrier(3, timeout=3)
+        def submit(args):
+            barrier.wait()
+            with engine.journal(Path(args.job)) as (_, job):
+                engine.current(job["pages"][0])["phase"] = "submission_started"
+            return {"pages": [{"state": "processing"}], "batches": []}
+        with patch.object(v2.remake_batch, "run_batch", side_effect=submit) as run:
+            request = dict(id="series", operation="submit", cli="/bin/sh")
+            results = prod.render(request)["items"]
+            self.assertEqual([r["state"] for r in results], ["processing"]*3)
+            self.assertEqual(prod.render(request)["items"], [])
+            self.assertEqual(run.call_count, 3)
+
+    def test_invalid_dependencies(self):
+        with self.assertRaises(ValueError):
+            self.start_parallel([dict(dependsOn=[]), dict(dependsOn=[2])])
 
     def test_lifecycle_and_counts(self):
         with self.assertRaisesRegex(ValueError, "已启用"):

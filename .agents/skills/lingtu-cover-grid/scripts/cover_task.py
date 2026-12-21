@@ -9,6 +9,7 @@ import re
 import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
+import uuid
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -39,7 +40,7 @@ def preview_grid(image, captions_file, output_dir):
     return {"status": "preview", "count": 16, "directory": str(output)}
 
 
-def read_task(filename):
+def read_task_record(filename):
     path = (ROOT / filename).resolve()
     if path.parent != REQUESTS or not re.fullmatch(r"[0-9a-f]{32}\.json", path.name):
         raise ValueError("请使用该项目工作台复制的任务文件")
@@ -50,7 +51,33 @@ def read_task(filename):
     if (record.get("gridId") != path.stem or not isinstance(origin, str)
             or not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost)(?::[1-9][0-9]{0,4})?", origin)):
         raise ValueError("任务文件的批次或本机工作台地址无效")
-    return path.stem, origin
+    product = record.get("product") if isinstance(record.get("product"), str) else ""
+    idea = record.get("idea") if isinstance(record.get("idea"), str) else ""
+    return path.stem, origin, product, idea
+
+
+def read_task(filename):
+    grid_id, origin, _, _ = read_task_record(filename)
+    return grid_id, origin
+
+
+def create_group(origin, product, idea):
+    if not product:
+        raise ValueError("原任务文件缺少商品名称，无法自动新建封面分组")
+    grid_id = uuid.uuid4().hex
+    address = urlsplit(origin)
+    connection = HTTPConnection(address.hostname, address.port, timeout=30)
+    try:
+        payload = json.dumps({"product": product, "idea": idea or ""}, ensure_ascii=False).encode("utf-8")
+        headers = {"Origin": origin, "Content-Type": "application/json"}
+        connection.request("POST", f"/api/cover-planning/{grid_id}/request", body=payload, headers=headers)
+        response = connection.getresponse()
+        result = json.load(response)
+        if response.status != 200 or not isinstance(result.get("taskFile"), str):
+            raise ValueError(result.get("detail", "工作台未接受新建封面分组请求"))
+        return grid_id, result["taskFile"]
+    finally:
+        connection.close()
 
 
 def request_grid(grid_id, origin, image, captions_file=None):
@@ -93,6 +120,8 @@ def main():
         if command == "upload":
             action.add_argument("image")
             action.add_argument("--captions", metavar="JSON", help="按切片排列的 16 条中文文案及位置")
+            action.add_argument("--new-group", action="store_true", help="保留原组，基于原任务自动在工作台新建一组封面并上传")
+            action.add_argument("--idea", help="配合 --new-group 使用，记录本轮迭代的新方向说明")
     preview = commands.add_parser("preview")
     preview.add_argument("image")
     preview.add_argument("--captions", required=True, metavar="JSON")
@@ -102,8 +131,14 @@ def main():
         if args.command == "preview":
             result = preview_grid(args.image, args.captions, args.output_dir)
         else:
-            grid_id, origin = read_task(args.task_file)
+            grid_id, origin, product, idea = read_task_record(args.task_file)
+            new_task_file = None
+            if args.command == "upload" and args.new_group:
+                grid_id, new_task_file = create_group(origin, product, args.idea if args.idea is not None else idea)
             result = request_grid(grid_id, origin, getattr(args, "image", None), getattr(args, "captions", None))
+            if new_task_file is not None:
+                result["gridId"] = grid_id
+                result["taskFile"] = new_task_file
     except (OSError, HTTPException, ImportError, ValueError) as error:
         parser.exit(1, f"封面任务处理失败：{error}\n")
     print(json.dumps(result, ensure_ascii=False))

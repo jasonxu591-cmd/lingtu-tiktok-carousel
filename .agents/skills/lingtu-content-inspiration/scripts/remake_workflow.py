@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone, date
 from decimal import Decimal, InvalidOperation
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -21,6 +22,8 @@ import base64
 CHECKS = ("text_correct", "product_consistent", "language_correct", "mobile_readable", "narrative_fulfilled", "reference_identity_removed", "facts_supported")
 LOCAL_TEXT = "local"
 ROLES = {
+    "sketch": "用户确认的无字草图，按图中主体位置与占比构图，不照搬画风或商品细节",
+    "style": "只参考场景氛围和视觉风格，忽略站位与构图，勿复制人物、品牌或原图像素",
     "layout": "只参考页面作用、构图、色彩和文字层级，不复制人物、品牌、原文案、水印或独特插画",
     "selected-cover": "本次用户已选的封面方向，仅参考构图、场景和视觉风格，重新生成完整画面，禁止直接放大、裁切、抠贴或沿用切片像素",
     "product": "本次用户素材，保持商品 SKU、颜色、包装、配件及有依据的人物身份",
@@ -320,6 +323,8 @@ def execute(args):
                  "图中文字须逐字使用（不得增加其他文字）：\n" + spec["text"]),
                 "禁止复制原作者身份、水印、原品牌与原商品；不生成无依据的价格、功效、评价或效果证明。",
             ])
+            if spec.get("sketch"):
+                require(args.size == spec["sketch"]["ratio"], "请使用已保存的草图画幅 " + spec["sketch"]["ratio"])
             request = {"model": args.model, "size": args.size, "resolution": args.resolution, "quality": args.quality, "n": 1, "prompt": "\n".join(prompt_parts), "image_urls": urls}
             target = root / ("page-%02d-%s-request.json" % (args.page, attempt["id"]))
             if target.exists():
@@ -390,6 +395,28 @@ def execute(args):
             file = attempt.get("file")
             require(file and sha(Path(file["path"])) == file["sha256"], "缺少完整本地底图，请先恢复下载")
             layout = read_json(args.layout_file)
+            spec = attempt["spec"]
+            if spec.get("sketch") and not spec.get("noOverlay"):
+                automatic = layout.get("storyboard") is True
+                if automatic:
+                    from PIL import Image, ImageOps
+                    bridge = BOARD_ROOT / "dashboard/storyboard.py"
+                    require(bridge.is_file(), "未找到工作台分镜排字工具")
+                    module = importlib.util.spec_from_file_location("board_caption",bridge)
+                    board = importlib.util.module_from_spec(module)
+                    module.loader.exec_module(board)
+                    with Image.open(file["path"]) as opened:
+                        require(opened.width*opened.height<=40000000,"底图超出排字尺寸限制")
+                        size=ImageOps.exif_transpose(opened).size
+                    block=board.fit_caption(spec["text"],spec["sketch"]["textBox"],size)[0]
+                    layout={"blocks":[block]}
+                blocks = layout.get("blocks", [])
+                require(len(blocks) == 1 and isinstance(blocks[0], dict), "草图文案请使用一个文字块")
+                block = blocks[0]
+                require(automatic or (isinstance(block.get("text"), str) and " ".join(block["text"].split()) == " ".join(spec["text"].split())),
+                        "排字内容与已保存的策划不一致")
+                block["box"] = [v / 100 for v in spec["sketch"]["textBox"]]
+                block["align"] = "center"
             saved = Path(file["savedPath"]) if file.get("savedPath") else None
             if layout != file.get("layout") or not saved or not saved.is_file() or sha(saved) != file["savedSha256"]:
                 image = io.BytesIO()
@@ -453,6 +480,15 @@ def execute(args):
             if local_text:
                 verified_composition(file)
                 require(report.get("imageSha256") == file["savedSha256"], "验收报告须引用当前合成图的 imageSha256")
+            if "storyboardChecks" in attempt["spec"]:
+                require("storyboard" in report, "新分镜任务请附上 storyboard 逐项对照结果")
+            if "storyboard" in report:
+                comparison=report["storyboard"]
+                require(isinstance(comparison,dict) and all(comparison.get(k) in ("pass","deviation","na")
+                        for k in ("composition","product","pose","continuity","caption")),
+                        "请逐项核对分镜位置、商品、动作、连续性和排字")
+                require("deviation" not in comparison.values() or (not passed and report.get("notes")),
+                        "请记录分镜偏差的原因并返工")
             attempt["review"] = report
             return {"decision": report["decision"], "note": "仅返工问题页；已完成图片保留，遵守用户明确的限制"}
         raise ValueError("未知命令")

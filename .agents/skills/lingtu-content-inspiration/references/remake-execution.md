@@ -95,7 +95,7 @@ python3 WORKFLOW prepare --job <内部目录> --page 1 --response-file <本页pr
 
 ## 整套批量提交与查询（默认路径）
 
-开始逐页 prepare 前先选择本次创作工作区。用随包检查工具确认 CLI 支持 `inspiration images batches prepare`。把同一工作区中最多 20 个相互独立的已准备页面提交到一个服务端任务组。
+开始逐页 prepare 前先选择本次灵途代做工作区。用随包检查工具确认 CLI 支持 `inspiration images batches prepare`。把同一工作区中最多 20 个相互独立的已准备页面提交到一个服务端任务组。
 
 ```sh
 python3 <Skill目录>/scripts/remake_batch.py submit --resolution <目录分辨率> --job <内部目录> --cli <CLI绝对路径> --env <同一环境>
@@ -119,6 +119,8 @@ python3 <Skill目录>/scripts/remake_batch.py continue --job <内部目录> --cl
 开始生图前用实际运行 Python 执行 `python3 -c "import PIL"`。缺少 Pillow 时在工作区现有虚拟环境中安装或新建虚拟环境，使用该环境的 Python 运行 `compose`。选用覆盖目标语言的本地字体。本项目优先从 `.dashboard/fonts/` 的灵途代做同源 Noto 字体中按页面选择。生活叙事可用 Noto Sans，纸艺或绘本场景可用 Noto Serif，正体和斜体需按实际画面试排。中文可用 Noto Sans SC。保留许可文件，其他电脑缺少该目录时按随附的来源说明取得字体。
 
 批量脚本会立即保存已完成且已确认结算的底图。手动恢复单页时，用 `tasks download <ref> --directory <新的内部下载目录> --json` 下载，再用 `files --job <内部目录> --page 1 --response-file <download.json>` 关联原文件。下载失败沿用原 ref 恢复，已保存的页先处理。
+
+任务带有 `storyboardChecks` 时，有字页可用 `{"storyboard":true}` 按已存分镜自动排版。下方 review 示例还需增加 `storyboard` 对象，按实际比对为 `composition, product, pose, continuity, caption` 五项分别填写 `pass`、`na` 或 `deviation`。偏差需说明原因并返工，详见[分镜指南](../../../../dashboard/分镜指南.md)。
 
 看过每页底图后，从该页 `text` 拆出文字块。根据实际构图选位置，文字直接叠在照片上，优先避开主体。背景影响可读性时可加细描边。实拍细节页对照原图核对标注指向、形状和颜色。把以下格式的排版 JSON 存在任务档案中，替换为本页真实文案和已确认的字体绝对路径：
 
@@ -175,18 +177,7 @@ python3 WORKFLOW compose --job <内部目录> --page 1 --layout-file <本页排�
 
 底图、待验收合成图和发布计划保存在内部档案。已登记的整套图文质检通过后，在工作台的「待确认」中等待用户点击「确认交付」。工作台将已验收的合成图原样写入指定交付目录。
 
-先检查全组页序、封面承诺兑现、商品与画面连续性。每套 `发布计划.md` 只写以下两节，按此顺序使用二级标题。字段名用中文，填写的购物车标题、正文和标签使用本次目标语言。
-
-```markdown
-## 购物车标题
-<购物车里展示的短商品名>
-
-## 发布内容
-<可直接发布的正文>
-<#相关标签>
-```
-
-无需挂车时购物车标题留空。发布文案使用已核实的商品信息，最多选五个相关标签。页序以 JPG 编号为准，策划与来源记录留在内部档案。
+先检查全组页序、封面承诺兑现、商品与画面连续性。每套 `发布计划.md` 直接用目标语言写发布文案，可按需添加购物车标题和标签，无需固定格式。发布文案使用已核实的商品信息，最多选五个相关标签。页序以 JPG 编号为准，策划与来源记录留在内部档案。
 
 ```sh
 # 独立运行且未登记到工作台时的交付命令

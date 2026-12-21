@@ -18,7 +18,7 @@ class CliStatusTest(unittest.TestCase):
     @patch("cli_status.checked_cli", return_value=("ready", "/example/lingtu"))
     def test_authorizations_include_unconfigured_products_and_only_public_balance_fields(self, check, cli_data, verify):
         cli_data.return_value = {"products": [
-            {"system": "create", "state": "verified", "account_name": "创作账号", "workspace_name": "团队",
+            {"system": "create", "state": "verified", "account_name": "灵途代做账号", "workspace_name": "团队",
              "balance_state": "ready", "available": "0.0", "frozen": "2.5", "billing_source": "internal"},
             {"system": "audio", "state": "unconfigured"},
             {"system": "lingtuai", "state": "authentication_required"},
@@ -29,7 +29,7 @@ class CliStatusTest(unittest.TestCase):
         result = read_cli_authorizations()
         self.assertEqual(result["state"], "ready")
         self.assertEqual(result["products"], [
-            {"system": "create", "state": "authorized", "account": "创作账号", "workspace": "团队",
+            {"system": "create", "state": "authorized", "account": "灵途代做账号", "workspace": "团队",
              "balanceState": "ready", "available": "0.0", "frozen": "2.5", "unit": "算力"},
             {"system": "lingtuai", "state": "expired"},
             {"system": "audio", "state": "unauthorized"},

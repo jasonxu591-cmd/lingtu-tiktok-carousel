@@ -1,26 +1,23 @@
 import { useState } from "react"
 import { Check, ImageIcon, Square, Trash2, Workflow } from "lucide-react"
 import { coverPreviewUrl, productName, progressLabel, type Series } from "./data"
-import { QuickRemakePromptButton, type GuideView } from "./OnboardingGuide"
+import { type GuideView } from "./OnboardingGuide"
 import "./planning-queue.css"
 
 interface Props {
   series: Series[]
-  stage: "pending" | "planning"
-  initialBatchId?: string
+  stage: "planning"
+  origin: (item: Series) => string
   deleting: boolean
   hasAnyActive?: boolean
   hasFilters?: boolean
   onNavigate?: (view: GuideView) => void
-  onNotify?: (message: string, tone?: "success" | "warning") => void
   onCopy: (items: Series[]) => void
   onRemove: (items: Series[]) => void
 }
 
-export function PlanningQueue({ series, stage, initialBatchId, deleting, hasAnyActive, hasFilters, onNavigate, onNotify, onCopy, onRemove }: Props) {
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(
-    initialBatchId ? series.filter((item) => item.batchId === initialBatchId).map((item) => item.id) : [],
-  ))
+export function PlanningQueue({ series, stage, origin, deleting, hasAnyActive, hasFilters, onNavigate, onCopy, onRemove }: Props) {
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const selected = series.filter((item) => selectedIds.has(item.id))
   const forCopy = selected.filter((item) => item.batchId && item.planningInput)
   const allSelected = selected.length === series.length
@@ -39,19 +36,18 @@ export function PlanningQueue({ series, stage, initialBatchId, deleting, hasAnyA
     return (
       <div className="empty">
         <Workflow size={32} aria-hidden="true" />
-        <h2>{hasAnyActive && hasFilters ? "暂无符合筛选条件的封面" : `暂无${status}的封面`}</h2>
+        <h2>{hasAnyActive && hasFilters ? "暂无符合筛选条件的任务" : `暂无${status}的任务`}</h2>
         {!hasAnyActive && (
           <>
             <p className="empty-hint">
-              先在「封面策划」生成并勾选喜欢的封面「加入待策划」，再回到这里复制策划指令交给 Agent；也可以直接用 TikTok 链接开始复刻。
+              在创作中心复制指令并发给 Agent。
             </p>
             <div className="empty-actions">
               {onNavigate && (
-                <button type="button" className="onboarding-primary-btn" onClick={() => onNavigate("cover-planning")}>
-                  去封面策划挑图
+                <button type="button" className="onboarding-primary-btn" onClick={() => onNavigate("creation-center")}>
+                  去创作中心
                 </button>
               )}
-              {onNotify && <QuickRemakePromptButton onNotify={onNotify} />}
             </div>
           </>
         )}
@@ -60,7 +56,7 @@ export function PlanningQueue({ series, stage, initialBatchId, deleting, hasAnyA
   }
 
   return (
-    <section className="planning-queue" aria-label={`${status}封面`}>
+    <section className="planning-queue" aria-label={`${status}任务`}>
       <div className="planning-queue-toolbar">
         <span role="status">已选 {selected.length} 套</span>
         <div className="planning-queue-actions">
@@ -71,7 +67,7 @@ export function PlanningQueue({ series, stage, initialBatchId, deleting, hasAnyA
           <button type="button" className="outline-btn selection-trash" disabled={deleting || !selected.length}
             aria-haspopup="dialog" onClick={() => onRemove(selected)}>删除</button>
           <button type="button" className="outline-btn progress-primary" disabled={deleting || !forCopy.length}
-            onClick={() => onCopy(forCopy)}>复制指令</button>
+            onClick={() => onCopy(forCopy)}>重新复制指令</button>
         </div>
       </div>
       <ul className="progress-list">
@@ -84,7 +80,7 @@ export function PlanningQueue({ series, stage, initialBatchId, deleting, hasAnyA
               <button type="button" className="progress-card-button" aria-pressed={checked}
                 disabled={deleting} onClick={() => toggle(item.id)}>
                 <span className="progress-thumb">
-                  {reference ? <img loading="lazy" decoding="async"
+                  {reference && reference.kind !== "remake" ? <img loading="lazy" decoding="async"
                     src={coverPreviewUrl(reference.gridId, reference.cell, true)} alt="" />
                     : <ImageIcon size={20} aria-hidden="true" />}
                   <span className="planning-queue-check" aria-hidden="true">{checked ? <Check size={14} /> : <Square size={14} />}</span>
@@ -93,7 +89,7 @@ export function PlanningQueue({ series, stage, initialBatchId, deleting, hasAnyA
                   <strong>{item.name}</strong>
                   <span className="progress-card-meta">
                     <small>{productName(item.product)}</small>
-                    <small>{status}</small>
+                    <small>{origin(item)} · {status}</small>
                   </span>
                 </span>
               </button>

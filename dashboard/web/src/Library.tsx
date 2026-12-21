@@ -126,10 +126,11 @@ export function Library({ series, products, product, onProduct, onSelect, onPubl
     setTrashTarget([])
   }
   return (
-    <section className="library" aria-label="成品库">
+    <section className="library" aria-label="交付内容">
       <header className="sticky-controls">
         <div className="library-head">
-          <div className="library-intro">
+          <div className="library-intro flex flex-wrap items-center gap-3">
+            <button className="outline-btn" onClick={() => onNavigate("auto-publishing")}>自动发布管理</button>
             <p>
               已交付 <strong>{series.length}</strong> 套图文
               <span className="library-divider" aria-hidden="true">
@@ -215,10 +216,10 @@ export function Library({ series, products, product, onProduct, onSelect, onPubl
           {!changed && (
             <div className="empty-actions">
               <button type="button" className="onboarding-primary-btn" onClick={() => onNavigate("progress")}>
-                查看生成进度
+                查看任务中心
               </button>
-              <button type="button" className="outline-btn" onClick={() => onNavigate("cover-planning")}>
-                去封面策划
+              <button type="button" className="outline-btn" onClick={() => onNavigate("creation-center")}>
+                去创作中心
               </button>
             </div>
           )}

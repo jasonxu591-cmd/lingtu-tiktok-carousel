@@ -2,7 +2,9 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.10** · [Download V1.10 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.10/lingtu-tiktok-carousel-V1.10.zip) · [Overview and tutorial (Chinese)](https://link2.cn/t/image-remake-workflow)
+**Current version V1.11** · [Download V1.11 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.11/lingtu-tiktok-carousel-V1.11.zip) · [Overview and tutorial (Chinese)](https://link2.cn/t/image-remake-workflow)
+
+Open 创作中心 → 爆款复刻 and select 新建复刻. Paste a TikTok photo post link, select a product and the number of carousels, then copy the request to your agent. Review and edit each storyboard in 任务中心 → 待生成 before generating images. Starting with V1.11, a badge beside the workbench name appears when a newer stable release is available.
 
 Repeated outline text is shortened to fit the 1,000-character limit on affected requests. See per-page errors in the dashboard. Use recover on the original device after checking the saved single-page request and its history. Do not recreate accepted pages.
 

@@ -29,3 +29,10 @@ __pycache__/
 .env.*
 !.env.example
 /dashboard/series-summaries.json
+/AGENTS.override.md
+/.agents/skills/lingtu-cover-development/
+/.agents/skills/lingtu-video-publish/
+/dashboard/_local/
+/dashboard/cover_plans.py
+/dashboard/cover-plan-examples.json
+/dashboard/web/src/TemplateLibrary.tsx

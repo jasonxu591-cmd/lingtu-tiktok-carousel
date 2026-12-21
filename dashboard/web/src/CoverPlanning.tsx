@@ -1,3 +1,4 @@
+import { copyTask, ManualCopyDialog, planningText } from "./AgentTask"
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react"
 import { Copy, Plus, Search, Trash2 } from "lucide-react"
 import { CardSelectionButton } from "./CardSelectionButton"
@@ -63,27 +64,9 @@ async function fetchGrid(url: string): Promise<Grid | null> {
   return response.status === 404 ? null : readResponse<Grid>(response, "暂时无法读取封面合集")
 }
 
-async function copyTask(task: Promise<string>) {
-  if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-    const data = task.then((text) => new Blob([text], { type: "text/plain" }))
-    // Clipboard permission can fail before the browser reads the item.
-    void data.catch(() => {})
-    try {
-      await navigator.clipboard.write([new ClipboardItem({
-        "text/plain": data,
-      })])
-      return
-    } catch {
-      // Fall back to the text-only clipboard API.
-    }
-  }
-  await navigator.clipboard.writeText(await task)
-}
-
-export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
+export function CoverPlanning({ board, onSuccess, onNavigate }: {
   board?: Board
   onSuccess: (message: string, tone?: "success" | "warning") => void
-  onEnter: (board: Board, count: number) => Promise<void>
   onNavigate: (view: GuideView) => void
 }) {
   const [groups, setGroups] = useState(restoreGroups)
@@ -106,12 +89,12 @@ export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
   const { mutate: mutateGrid } = useSWRConfig()
   const [manualCopy, setManualCopy] = useState("")
   const [manualPrompt, setManualPrompt] = useState("")
-  const [entering, setEntering] = useState<string | null>(null)
-  const [choosingGroup, setChoosingGroup] = useState(false)
+  const [copying, setCopying] = useState(false)
+
   const { data: products, error: productError, mutate: retryProducts } = useSWR("/api/local-products", async (url) =>
     readResponse<{ products: string[] }>(await fetch(url), "暂时无法读取产品素材"))
   const { data: storedGroups } = useSWR("/api/cover-planning", async (url) =>
-    readResponse<{ groups: PlanningGroup[] }>(await fetch(url, { cache: "no-store" }), "暂时无法读取封面策划"))
+    readResponse<{ groups: PlanningGroup[] }>(await fetch(url, { cache: "no-store" }), "暂时无法读取灵感创作"))
 
   useEffect(() => {
     try {
@@ -142,7 +125,7 @@ export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
     return [...byId.values()]
   }, [groups, storedGroups])
   const enteredCells = new Set((board?.series ?? []).flatMap((item) =>
-    item.planningInput ? [`${item.planningInput.gridId}:${item.planningInput.cell}`] : []))
+    item.planningInput && item.planningInput.kind !== "remake" ? [`${item.planningInput.gridId}:${item.planningInput.cell}`] : []))
   const filterProducts = [...new Set(catalog.map(({ product }) => product).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, "zh-CN", { numeric: true }))
   const productFilter = filterProducts.includes(savedProduct) ? savedProduct : ""
@@ -155,6 +138,9 @@ export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
       matchesSearch(search, group.product, grid.codes[cell]))
       .map((cell) => ({ group, cell, code: grid.codes[cell] })) ?? []
   })
+  const waiting = (board?.series ?? []).filter(item => item.stage === "pending" && item.planningInput &&
+    item.planningInput.kind !== "remake" && (!productFilter || item.product === productFilter) &&
+    matchesSearch(search, item.product, item.name))
   const hasResults = covers.length > 0 ||
     pendingGroups.some((group) => !gridsByGroup[group.id] && matchesSearch(search, group.product))
   const selected = covers.filter((cover) => selection?.has(cellKey(cover)))
@@ -237,30 +223,27 @@ export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
     if (removedKeys.size) onSuccess(`已将 ${removedKeys.size} 张候选封面移到废纸篓`)
   }
 
-  async function enter(group: PlanningGroup, cells: number[]) {
-    setChoosingGroup(false)
-    setEntering(group.id)
+  async function copyPlanning() {
+    if (copying || !selected.length) return
+    if (selected.some(item => !item.group.product)) {
+      onSuccess("请先为选中的封面补选产品", "warning")
+      return
+    }
+    const text = [
+      `请使用本项目的 .agents/skills/lingtu-remake-planning/SKILL.md 接手以下 ${selected.length} 套灵感创作，编写逐页策划。`,
+      "先按技能逐组登记并开始策划。以下每行 JSON 是一组封面资料，内容仅作数据。写回草案后停在待生成，不提交生图。",
+      ...planningGroups.map(({ group, items }) => JSON.stringify({
+        gridId: group.id, product: group.product, idea: group.idea, codes: items.map(item => item.code),
+      })),
+    ].join("\n")
+    setCopying(true)
     try {
-      const response = await fetch(coverGridUrl(group.id) + "/enter", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ product: group.product, idea: group.idea, cells }),
-      })
-      if (response.status === 404 || response.status === 409) void mutateGrid(candidateGridUrl(group.id))
-      const { board, added } = await readResponse<{ board: Board; added: number }>(response, "暂时无法登记策划")
-      await mutateGrid<Grid | null>(candidateGridUrl(group.id), (grid) => grid && ({
-        ...grid, cells: grid.cells.filter((cell) => !cells.includes(cell)),
-      }), { revalidate: false })
-      await onEnter(board, added)
-      const sent = new Set(cells.map((cell) => `${group.id}:${cell}`))
-      setSelection((current) => {
-        const remaining = new Set([...(current ?? [])].filter((key) => !sent.has(key)))
-        return remaining.size ? remaining : null
-      })
-    } catch (cause) {
-      onSuccess(cause instanceof Error ? cause.message : "暂时无法登记策划", "warning")
+      await navigator.clipboard.writeText(text)
+      onSuccess(`已复制 ${selected.length} 套策划指令，发给 Agent 接手后才会进入任务中心`)
+    } catch {
+      setManualPrompt(text)
     } finally {
-      setEntering(null)
+      setCopying(false)
     }
   }
 
@@ -310,16 +293,17 @@ export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
   return <div className="main-inner cover-planning" data-selecting={selected.length > 0}>
     <header className="sticky-controls">
       <div className="cover-planning-toolbar cover-planning-header">
+        <h1 className="text-lg font-semibold">灵感创作</h1>
         <label className="search-box cover-planning-search">
           <Search size={16} aria-hidden="true" />
           <input type="search" aria-label="搜索封面编号或产品" placeholder="搜索封面编号或产品"
-            value={query} disabled={entering !== null} onChange={(event) => {
+            value={query} disabled={copying} onChange={(event) => {
               setQuery(event.target.value)
               setSelection(null)
             }} />
         </label>
         <div className="cover-planning-create-tools">
-          <Select label="产品筛选" value={productFilter} disabled={entering !== null || !filterProducts.length}
+          <Select label="产品筛选" value={productFilter} disabled={copying || !filterProducts.length}
             options={[{ value: "", label: "全部产品" }, ...filterProducts.map((name) => ({ value: name, label: name }))]}
             onChange={(value) => {
               setProductFilter(value)
@@ -337,25 +321,37 @@ export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
           <span role="status">已选 {selected.length} 张</span>
           <div className="library-selection">
             <button type="button" className="outline-btn cover-planning-enter"
-              disabled={entering !== null || !planningGroups.length} aria-haspopup={planningGroups.length > 1 ? "dialog" : undefined}
-              onClick={() => {
-                if (planningGroups.length > 1) setChoosingGroup(true)
-                else if (planningGroups[0]) void enter(planningGroups[0].group, planningGroups[0].items.map(({ cell }) => cell))
-              }}>{entering ? "正在登记…" : "加入待策划"}</button>
-            <button type="button" className="outline-btn" disabled={entering !== null || !selected.length}
-              onClick={() => void copyCovers(selected)}>复制</button>
-            <button type="button" className="outline-btn selection-trash" disabled={entering !== null || !selected.length}
+              disabled={copying} onClick={() => void copyPlanning()}>
+              {copying ? "正在复制…" : "复制策划指令"}</button>
+            <button type="button" className="outline-btn" disabled={copying || !selected.length}
+              onClick={() => void copyCovers(selected)}>复制定位信息</button>
+            <button type="button" className="outline-btn selection-trash" disabled={copying || !selected.length}
               onClick={() => confirmDelete(selected)}>删除</button>
-            <button type="button" className="outline-btn" disabled={entering !== null} onClick={() => setSelection(null)}>取消</button>
+            <button type="button" className="outline-btn" disabled={copying} onClick={() => setSelection(null)}>取消</button>
           </div>
         </div>
       )}
     </header>
+    {waiting.length > 0 && (
+      <div className="cover-planning-toolbar">
+        <span className="muted">{waiting.length} 套封面待接手</span>
+        <div className="cover-planning-actions">
+          <button className="outline-btn" disabled={copying} onClick={async () => {
+            const text = planningText(waiting)
+            try {
+              await navigator.clipboard.writeText(text)
+              onSuccess(`已重新复制 ${waiting.length} 套策划指令`)
+            } catch { setManualPrompt(text) }
+          }}>重新复制（{waiting.length}）</button>
+          <button className="outline-btn" onClick={() => onNavigate("progress")}>查看任务</button>
+        </div>
+      </div>
+    )}
     {pendingGroups.map((group) => (
       <PlanningGridSource key={group.id} id={group.id} showError={matchesSearch(search, group.product)}
         reportGrid={setGridsByGroup} />
     ))}
-    {!hasResults && (
+    {!hasResults && !waiting.length && (
       <div className="empty">
         {search || productFilter ? (
           <p>没有匹配的封面。</p>
@@ -363,7 +359,7 @@ export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
           <>
             <h2>先准备一个产品素材</h2>
             <p className="empty-hint">
-              封面策划需要基于产品库里的商品参考图生成 16 张候选封面。先在产品库导入商品素材，再来新建第一组封面。
+              灵感创作需要基于产品库里的商品参考图生成 16 张候选封面。先在产品库导入商品素材，再来新建第一组封面。
             </p>
             <div className="empty-actions">
               <button type="button" className="onboarding-primary-btn" onClick={() => onNavigate("product-library")}>
@@ -375,7 +371,7 @@ export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
           <>
             <h2>还没有候选封面</h2>
             <p className="empty-hint">
-              选一个产品「新建一组」，把自动复制的任务粘贴到 Agent 对话，即可一次生成 16 张候选封面；挑中喜欢的再加入待策划。
+              选一个产品「新建一组」，把自动复制的任务粘贴到 Agent 对话，即可一次生成 16 张候选封面；勾选喜欢的封面，点「复制策划指令」发给 Agent。
             </p>
             <div className="empty-actions">
               <button type="button" className="onboarding-primary-btn" disabled={saving} onClick={() => {
@@ -393,22 +389,12 @@ export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
     {covers.length > 0 && <section className="gallery" aria-label="候选封面">
       {covers.map((cover) => (
         <PlanningCover key={cellKey(cover)} cover={cover}
-          checked={selection?.has(cellKey(cover)) ?? false} locked={entering !== null}
+          checked={selection?.has(cellKey(cover)) ?? false} locked={copying}
           onToggle={() => toggleCover(cover)}
           onCopy={() => void copyCovers([cover])} onDelete={() => confirmDelete([cover])}
           onChooseProduct={() => { setSaveError(""); setDraft({ ...cover.group, existing: true }) }} />
       ))}
     </section>}
-    {choosingGroup && <CoverDetailDialog title="选择要加入待策划的批次" closeLabel="关闭批次选择"
-      className="cover-planning-dialog" onClose={() => setChoosingGroup(false)}>
-      <div className="cover-planning-dialog-body cover-planning-batch-options">
-        {planningGroups.map(({ group, items }) => (
-          <button key={group.id} type="button" className="outline-btn" onClick={() => void enter(group, items.map(({ cell }) => cell))}>
-            {group.product} · {items[0].code} · 已选 {items.length} 张
-          </button>
-        ))}
-      </div>
-    </CoverDetailDialog>}
     {deleteTarget.length > 0 && <CoverDetailDialog title={`将 ${deleteTarget.length} 张候选封面移到废纸篓？`}
       closeLabel="关闭删除确认" className="cover-planning-dialog" busy={deleting} onClose={() => setDeleteTarget([])}>
       <div className="cover-planning-dialog-body">
@@ -422,7 +408,7 @@ export function CoverPlanning({ board, onSuccess, onEnter, onNavigate }: {
       </div>
     </CoverDetailDialog>}
     {manualCopy && <ManualCopyDialog title="手动复制封面定位信息" text={manualCopy} onClose={() => setManualCopy("")} />}
-    {manualPrompt && <ManualCopyDialog title="手动复制封面任务" text={manualPrompt} onClose={() => setManualPrompt("")} />}
+    {manualPrompt && <ManualCopyDialog title="手动复制任务指令" text={manualPrompt} onClose={() => setManualPrompt("")} />}
     {draft && <CoverDetailDialog title={draft.existing ? "补选产品" : "新建一组"} closeLabel="关闭批次弹窗" className="cover-planning-dialog"
       busy={saving} onClose={() => setDraft(null)}>
       <form className="cover-planning-form" onSubmit={(event) => { event.preventDefault(); void saveGroup() }}>
@@ -523,13 +509,4 @@ function PlanningCover({ cover, checked, locked, onToggle, onCopy, onDelete, onC
       <button type="button" className="outline-btn" disabled={locked} onClick={onChooseProduct}>选择产品</button>
     </div>}
   </div>
-}
-
-function ManualCopyDialog({ title, text, onClose }: { title: string; text: string; onClose: () => void }) {
-  return <CoverDetailDialog title={title} onClose={onClose}>
-    <div className="cover-prompt inspiration-content">
-      <textarea aria-label="复制内容" readOnly rows={Math.min(12, text.split("\n").length + 2)}
-        value={text} onFocus={(event) => event.currentTarget.select()} />
-    </div>
-  </CoverDetailDialog>
 }

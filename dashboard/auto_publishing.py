@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from PIL import Image, UnidentifiedImageError
 
 from cli_status import checked_cli
+from publication_review import review_plans
 
 
 ALLOWED_AUTH_SOURCES = ("TIKTOK_SHOP_CREATOR", "TIKTOK_BUSINESS_ACCOUNT_API")
@@ -121,49 +122,6 @@ def valid_automatic_product_title(value: str) -> bool:
     if not value or not value.strip() or len(value) > 30:
         return False
     return all(_is_valid_product_title_char(ch) for ch in value)
-
-
-def automatic_product_title(value: str) -> str:
-    normalized = unicodedata.normalize("NFC", value or "")
-    cleaned = "".join(ch if _is_valid_product_title_char(ch) else " " for ch in normalized)
-    collapsed = re.sub(r" +", " ", cleaned).strip()
-    return collapsed[:30].rstrip()
-
-
-def parse_publication_plan(text: str) -> tuple[str, str]:
-    """Extract (caption, product_title) from a series's 发布计划.md."""
-    raw = (text or "").replace("\r\n", "\n").strip()
-    if not raw:
-        return "", ""
-    sections: dict[str, list[str]] = {}
-    current: str | None = None
-    for line in raw.split("\n"):
-        heading = re.match(r"^#{1,3}\s+(.+?)\s*$", line)
-        if heading:
-            current = heading.group(1).strip()
-            sections.setdefault(current, [])
-        elif current is not None:
-            sections[current].append(line)
-    if not sections:
-        return raw, ""
-    caption_keys = ("发布内容", "发布文案", "文案", "Caption", "caption")
-    title_keys = ("购物车标题", "商品标题", "挂车标题", "Product Title")
-    caption = ""
-    for key in caption_keys:
-        if key in sections:
-            caption = "\n".join(sections[key]).strip()
-            if caption:
-                break
-    product_title = ""
-    for key in title_keys:
-        if key in sections:
-            candidate = "\n".join(sections[key]).strip()
-            if candidate:
-                product_title = automatic_product_title(candidate)
-                break
-    if not caption:
-        caption = raw
-    return caption, product_title
 
 
 def _normalize_permissions(raw: Any) -> list[str]:
@@ -813,8 +771,6 @@ class AutoPublishingService:
                 "seriesId": series_id,
                 "title": "已交付图文",
                 "product": "",
-                "caption": "",
-                "productTitle": "",
                 "imageCount": 0,
                 "images": [],
                 "coverPage": None,
@@ -833,14 +789,6 @@ class AutoPublishingService:
                 if cover_page is None:
                     cover_page = page["number"]
                 image_paths.append(path)
-
-        caption = ""
-        product_title = ""
-        try:
-            pub = index.publication_content(series_id)
-            caption, product_title = parse_publication_plan(pub.get("text") or "")
-        except (LookupError, UnicodeError, OSError):
-            pass
 
         issue = None
         with self._lock, closing(self._connect()) as conn:
@@ -871,8 +819,6 @@ class AutoPublishingService:
             "seriesId": series_id,
             "title": series.get("name") or series_id,
             "product": series.get("product") or "",
-            "caption": caption,
-            "productTitle": product_title,
             "imageCount": len(image_paths),
             "images": image_paths,
             "coverPage": cover_page,
@@ -880,25 +826,58 @@ class AutoPublishingService:
             "issue": issue,
         }
 
-    def preview(self, index: Any, series_ids: list[str]) -> dict[str, Any]:
+    def preview(self, index: Any, series_ids: list[str], *, review: bool = True) -> dict[str, Any]:
         if not series_ids or len(series_ids) > 50:
             raise PublishingError(422, "一次最多选择 1–50 套成品。")
         items = []
+        pending = {}
         for sid in series_ids:
             info = self._inspect_series(index, sid)
-            items.append(
-                {
-                    "seriesId": info["seriesId"],
-                    "title": info["title"],
-                    "product": info["product"],
-                    "caption": info["caption"],
-                    "productTitle": info["productTitle"],
-                    "imageCount": info["imageCount"],
-                    "coverPage": info["coverPage"],
-                    "updatedAt": info["updatedAt"],
-                    "issue": info["issue"],
-                }
-            )
+            info.pop("images")
+            info.update(caption="", productTitle="", plan="", reviewStatus="missing")
+            items.append(info)
+            if info["issue"]:
+                continue
+            try:
+                plan = (index.publication_content(sid).get("text") or "").strip()
+            except (LookupError, UnicodeError, OSError):
+                continue
+            if not plan:
+                continue
+            info["plan"] = plan
+            if len(plan) > 24000:
+                info["reviewStatus"] = "tooLong"
+                continue
+            # Existing releases export structured plans. Read them locally without an AI round trip.
+            match = re.fullmatch(r"## 购物车标题[ \t]*\n\s*([^\n]+?)\s*\n## 发布内容[ \t]*\n(.+)", plan, re.S)
+            if match:
+                title, caption = (part.strip() for part in match.groups())
+                if (valid_automatic_product_title(title) and 0 < len(caption) <= 4000
+                        and not re.search(r"^#{1,3}\s", caption, re.M)):
+                    info.update(caption=caption, productTitle=title, reviewStatus="ready")
+                    continue
+            info["reviewStatus"] = "pending"
+            pending[f"row{len(items)}"] = info
+
+        if review:
+            keys = list(pending)
+            for start in range(0, len(keys), 6):
+                batch = keys[start:start + 6]
+                drafts = review_plans({k: {"product": pending[k]["product"], "plan": pending[k]["plan"]}
+                                       for k in batch})
+                for key in batch:
+                    item = pending[key]
+                    draft = drafts.get(key)
+                    item["reviewStatus"] = "failed"
+                    if not isinstance(draft, dict):
+                        continue
+                    caption, title = draft.get("caption"), draft.get("productTitle")
+                    if isinstance(caption, str) and len(caption.strip()) <= 4000:
+                        item["caption"] = caption.strip()
+                    if isinstance(title, str) and valid_automatic_product_title(title.strip()):
+                        item["productTitle"] = title.strip()
+                    if item["caption"] and item["productTitle"]:
+                        item["reviewStatus"] = "ready"
         return {"items": items}
 
     def submit(self, index: Any, payload: dict[str, Any]) -> dict[str, Any]:
@@ -937,7 +916,7 @@ class AutoPublishingService:
             if not product_id or len(product_id) > 128:
                 raise PublishingError(422, f"第 {idx} 条请输入商品 PID。")
             product_title = str(task.get("productTitle") or "").strip()
-            if product_title and not valid_automatic_product_title(product_title):
+            if not valid_automatic_product_title(product_title):
                 raise PublishingError(422, f"第 {idx} 条的购物车标题须为 1–30 个文字、数字或空格。")
             scheduled_raw = task.get("scheduledAt")
             if scheduled_raw is not None:
@@ -973,9 +952,7 @@ class AutoPublishingService:
                 if lookup_failed:
                     raise PublishingError(502, "暂时无法核对所选商品，请稍后重试。")
                 raise PublishingError(422, f"第 {idx} 条商品无法通过所选帐号挂载，请更换商品或帐号。")
-            product_title = str(task.get("productTitle") or "").strip() or automatic_product_title(product["title"])
-            if not valid_automatic_product_title(product_title):
-                raise PublishingError(422, f"请为第 {idx} 条填写购物车标题，须为 1–30 个文字、数字或空格。")
+            product_title = str(task.get("productTitle") or "").strip()
             music = task.get("music")
             music_json = None
             if isinstance(music, dict) and str(music.get("id") or "").strip():
