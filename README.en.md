@@ -2,7 +2,9 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.12** · [Download V1.12 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.12/lingtu-tiktok-carousel-V1.12.zip) · [Overview and tutorial (Chinese)](https://link2.cn/t/image-remake-workflow)
+**Current version V1.13** · [Download V1.13 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.13/lingtu-tiktok-carousel-V1.13.zip) · [Overview and tutorial (Chinese)](https://link2.cn/t/image-remake-workflow)
+
+V1.13 updates the automatic publishing connections for account lists, shop and showcase products, music searches, and publishing tasks. When you add or edit an account, the account and time zone menus open above or below the field depending on available space in supported browsers.
 
 Select saved examples in 爆款复刻 and click 批量复刻. Choose one product and set the number of carousels per example. With three examples and two carousels each, one request gives your agent six storyboards to plan. In 灵感创作, you can also select covers across collections and request one storyboard per cover.
 

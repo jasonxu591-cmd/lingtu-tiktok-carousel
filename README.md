@@ -4,7 +4,9 @@
 
 把一条参考案例和自己的商品照片交给 Codex、WorkBuddy 或 Antigravity 等 Agent，告诉它想做几套，就能批量制作适合自家 TikTok 店铺的带货图文。在本地工作台可以管理商品素材、查看生成进度、挑选首图、确认成品，并支持将成品一键自动发布或定时排期到 TikTok 账号。
 
-**当前版本 V1.12** · [下载 V1.12 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.12/lingtu-tiktok-carousel-V1.12.zip) · [项目介绍与使用教程](https://link2.cn/t/image-remake-workflow)
+**当前版本 V1.13** · [下载 V1.13 ZIP（含演示）](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.13/lingtu-tiktok-carousel-V1.13.zip) · [项目介绍与使用教程](https://link2.cn/t/image-remake-workflow)
+
+V1.13 更新了自动发布使用的帐号读取、店铺与橱窗商品查询、音乐搜索和发布任务接口。添加或编辑发布帐号时，在支持的浏览器里，帐号和时区下拉菜单会根据可用空间向上或向下展开。
 
 在「爆款复刻」勾选多个已有案例，点「批量复刻」，统一选商品并设置每个案例的套数。例如选 3 个案例、每个 2 套，复制一次指令即可让 Agent 策划 6 套。也可以在「灵感创作」跨合集勾选封面，一次交给 Agent，每张封面策划一套。
 

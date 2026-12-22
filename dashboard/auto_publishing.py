@@ -308,7 +308,7 @@ class LingtuCliBridge:
         while page <= 50:
             data = self.request(
                 "GET",
-                "/v1/creatorAccount/pageList",
+                "/openapi/creatorAccount/pageList",
                 query={"pageSize": 100, "pageNumber": page, "valid": True},
             )
             if not isinstance(data, dict):
@@ -352,28 +352,22 @@ class LingtuCliBridge:
 
     def list_products(
         self,
-        remote_account_id: str,
         creator_id: str,
         source: str,
         wanted: set[str] | None = None,
     ) -> list[dict[str, str]]:
         route = (
-            "/v1/creator/tiktokshop/product/listByShop"
+            "/openapi/tiktokshop/creatorAccount/product/listByShop"
             if source == "SHOP"
-            else "/v1/creator/tiktokshop/product/listByShowcase"
+            else "/openapi/tiktokshop/creatorAccount/product/listByShowcase"
         )
         items: dict[str, dict[str, str]] = {}
         seen_tokens: set[str] = set()
         page_token: str | None = None
         for _ in range(20):
-            query: dict[str, Any] = {
-                "origin": "TIKTOK" if source == "SHOP" else "SHOWCASE",
-                "pageSize": 20,
-            }
-            if remote_account_id and remote_account_id.isdigit():
-                query["id"] = int(remote_account_id)
-            else:
-                query["creatorId"] = creator_id
+            query: dict[str, Any] = {"creatorId": creator_id, "pageSize": 20}
+            if source == "SHOWCASE":
+                query["origin"] = "SHOWCASE"
             if page_token:
                 query["pageToken"] = page_token
             data = self.request("GET", route, query=query)
@@ -402,21 +396,16 @@ class LingtuCliBridge:
 
     def search_music(
         self,
-        remote_account_id: str,
         creator_id: str,
         keyword: str,
         page_token: str | None = None,
         search_id: str | None = None,
     ) -> dict[str, Any]:
-        query: dict[str, Any] = {"keyword": keyword, "pageSize": 20}
-        if remote_account_id and remote_account_id.isdigit():
-            query["id"] = int(remote_account_id)
-        else:
-            query["creatorId"] = creator_id
+        query: dict[str, Any] = {"creatorId": creator_id, "keyword": keyword, "pageSize": 20}
         if page_token and search_id:
             query["pageToken"] = page_token
             query["searchId"] = search_id
-        data = self.request("GET", "/v1/creator/tiktokshop/searchMusic", query=query)
+        data = self.request("GET", "/openapi/tiktokshop/creatorAccount/music/search", query=query)
         if not isinstance(data, dict):
             raise PublishingError(502, "暂时无法搜索音乐，请稍后重试。")
         tracks: list[dict[str, Any]] = []
@@ -454,20 +443,20 @@ class LingtuCliBridge:
         }
 
     def create_post(self, payload: dict[str, Any]) -> dict[str, Any]:
-        data = self.request("POST", "/v1/creator/post/create", body=payload, timeout=45)
+        data = self.request("POST", "/openapi/creatorPost/create", body=payload, timeout=45)
         if not isinstance(data, dict) or not data.get("postId"):
             raise PublishingError(502, "发布接口未返回任务 ID。", uncertain=True)
         return data
 
     def post_detail(self, post_id: str) -> dict[str, Any]:
-        data = self.request("GET", "/v1/creator/post/detail", query={"postId": post_id})
+        data = self.request("GET", "/openapi/creatorPost/detail", query={"postId": post_id})
         if not isinstance(data, dict):
             raise PublishingError(502, "无法读取发布任务状态。", uncertain=True)
         return data
 
     def post_records(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         query = {"pageNumber": 1, "pageSize": 50, **params}
-        data = self.request("GET", "/v1/creator/post/pageList", query=query)
+        data = self.request("GET", "/openapi/creatorPost/pageList", query=query)
         if not isinstance(data, dict) or not isinstance(data.get("list"), list):
             raise PublishingError(502, "无法读取平台发布记录。", uncertain=True)
         return data["list"]
@@ -710,7 +699,7 @@ class AutoPublishingService:
             conn.commit()
         return {"ok": True}
 
-    def _require_shop_account(self, account_id: str) -> tuple[sqlite3.Row, dict[str, Any]]:
+    def _require_shop_account(self, account_id: str) -> sqlite3.Row:
         with self._lock, closing(self._connect()) as conn:
             row = conn.execute(
                 "SELECT * FROM publishing_accounts WHERE id = ? AND auth_source = 'TIKTOK_SHOP_CREATOR'",
@@ -742,7 +731,7 @@ class AutoPublishingService:
                 row = conn.execute(
                     "SELECT * FROM publishing_accounts WHERE id = ?", (row["id"],)
                 ).fetchone()
-        return row, matched
+        return row
 
     def search_music(
         self,
@@ -754,9 +743,8 @@ class AutoPublishingService:
         term = (keyword or "").strip()
         if not term or len(term) > 100:
             raise PublishingError(422, "请输入 1–100 字的音乐搜索关键词。")
-        row, matched = self._require_shop_account(account_id)
+        row = self._require_shop_account(account_id)
         return self.bridge.search_music(
-            matched["remoteAccountId"] or row["remote_account_id"],
             row["creator_id"],
             term,
             page_token=page_token,
@@ -924,15 +912,14 @@ class AutoPublishingService:
                 if dt is None or dt.timestamp() <= now.timestamp() or dt.timestamp() > max_time:
                     raise PublishingError(422, f"第 {idx} 条请选择未来 30 天内的发布时间。")
 
-        account_row, remote_account = self._require_shop_account(account_id)
+        account_row = self._require_shop_account(account_id)
         wanted = {str(task["productId"]).strip() for task in tasks}
-        remote_id = remote_account["remoteAccountId"] or account_row["remote_account_id"]
 
         products_by_id: dict[str, dict[str, str]] = {}
         lookup_failed = False
         for source in ("SHOP", "SHOWCASE"):
             try:
-                found = self.bridge.list_products(remote_id, account_row["creator_id"], source, wanted)
+                found = self.bridge.list_products(account_row["creator_id"], source, wanted)
                 for item in found:
                     products_by_id.setdefault(item["id"], item)
             except PublishingError:

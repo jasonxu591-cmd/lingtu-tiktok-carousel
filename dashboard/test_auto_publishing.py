@@ -13,9 +13,47 @@ from PIL import Image
 
 from auto_publishing import (
     AutoPublishingService,
+    LingtuCliBridge,
     PublishingError,
     valid_automatic_product_title,
 )
+
+
+class CliBridgeTests(unittest.TestCase):
+    def test_openapi_account_and_creator_queries(self):
+        bridge = LingtuCliBridge()
+        account = {"creatorId": "creator-1", "valid": True, "authSource": "TIKTOK_SHOP_CREATOR"}
+        with patch.object(bridge, "request", return_value={"list": [account]}) as request:
+            creator = bridge.list_accounts()[0]["creatorId"]
+            request.assert_called_once_with(
+                "GET", "/openapi/creatorAccount/pageList",
+                query={"pageSize": 100, "pageNumber": 1, "valid": True},
+            )
+            base = "/openapi/tiktokshop/creatorAccount"
+            query = {"creatorId": "creator-1", "pageSize": 20}
+            bridge.list_products(creator, "SHOP")
+            request.assert_called_with("GET", base + "/product/listByShop", query=query)
+            bridge.list_products(creator, "SHOWCASE")
+            request.assert_called_with(
+                "GET", base + "/product/listByShowcase", query={**query, "origin": "SHOWCASE"},
+            )
+            bridge.search_music(creator, "winter")
+            request.assert_called_with(
+                "GET", base + "/music/search", query={**query, "keyword": "winter"},
+            )
+
+    def test_openapi_post_routes(self):
+        bridge = LingtuCliBridge()
+        with patch.object(bridge, "request", return_value={"postId": "1", "list": []}) as request:
+            payload = {"creatorId": "creator-1"}
+            bridge.create_post(payload)
+            request.assert_called_with("POST", "/openapi/creatorPost/create", body=payload, timeout=45)
+            bridge.post_detail("1")
+            request.assert_called_with("GET", "/openapi/creatorPost/detail", query={"postId": "1"})
+            bridge.post_records({})
+            request.assert_called_with(
+                "GET", "/openapi/creatorPost/pageList", query={"pageNumber": 1, "pageSize": 50},
+            )
 
 
 class FakeBridge:
@@ -53,10 +91,10 @@ class FakeBridge:
     def list_accounts(self) -> list[dict[str, Any]]:
         return list(self.accounts)
 
-    def list_products(self, remote_account_id: str, creator_id: str, source: str, wanted=None) -> list[dict[str, str]]:
+    def list_products(self, creator_id: str, source: str, wanted=None) -> list[dict[str, str]]:
         return [item for item in self.products if item["source"] == source]
 
-    def search_music(self, remote_account_id: str, creator_id: str, keyword: str, page_token=None, search_id=None) -> dict[str, Any]:
+    def search_music(self, creator_id: str, keyword: str, page_token=None, search_id=None) -> dict[str, Any]:
         return {
             "items": [
                 {

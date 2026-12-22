@@ -294,6 +294,29 @@
   background: rgba(24, 20, 32, 0.36);
 }
 
+.ap-dialog .select-list {
+  position: static;
+  margin-block-start: 5px;
+}
+
+@supports (position-area: bottom) and (width: anchor-size(width)) {
+  .ap-dialog .select-trigger[aria-expanded="true"] {
+    anchor-name: --ap-open-select;
+  }
+
+  .ap-dialog .select-list {
+    position: fixed;
+    position-anchor: --ap-open-select;
+    position-area: bottom;
+    position-try-fallbacks: flip-block;
+    position-try-order: most-height;
+    inset: auto;
+    margin-block: 5px;
+    width: anchor-size(width);
+    max-height: min(280px, 45dvh, calc(100% - 10px));
+  }
+}
+
 .ap-dialog h2 {
   font-size: var(--text-xl);
   font-weight: 600;
