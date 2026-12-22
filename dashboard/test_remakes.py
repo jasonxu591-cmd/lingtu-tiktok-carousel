@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -32,6 +34,52 @@ class RemakeTest(unittest.TestCase):
         self.assertEqual({b["id"]: b["remakeHidden"] for b in after["batches"]},
                          {key: True, new_key: False})
         self.assertEqual([s for s in after["series"] if s["batchId"] == key], before["series"])
+
+    def test_multiple_cases_retry_and_hide_keep_all_series(self):
+        index = Index(self.root)
+        keys = []
+        for number in range(3):
+            args = (self.root, f"{number:032x}", "示例商品", f"https://example.org/{number}", 5, "")
+            keys.append(track.register_remake(*args))
+            index.sync()
+            self.assertEqual(track.register_remake(*args), keys[-1])
+        index.sync()
+        before = index.snapshot()["series"]
+        self.assertEqual(len(before), 15)
+        self.assertTrue(all(item["stage"] == "pending" for item in before))
+        self.assertEqual(len({(item["batchId"], item["planningInput"]["seriesId"]) for item in before}), 15)
+        index.hide_remake_batches(keys[:2])
+        index.sync()
+        after = index.snapshot()
+        self.assertEqual({b["id"] for b in after["batches"] if b["remakeHidden"]}, set(keys[:2]))
+        self.assertEqual(after["series"], before)
+
+    def test_claim_multiple_cases_continues_after_bad_line_and_reuses_ids(self):
+        requests = [dict(requestId=f"{n:032x}", product="示例商品", source=f"https://example.org/{n}",
+                         count=n, idea="第一行\n第二行") for n in (1, 2, 3)]
+        lines = [json.dumps(item, ensure_ascii=False) for item in requests]
+        ids = ["remake-" + item["requestId"] for item in requests]
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(track.claim_remake_input(self.root, "\n".join([lines[0], "{", lines[2]])), 1)
+        self.assertEqual(out.getvalue().splitlines(), [ids[0], ids[2]])
+        self.assertIn("第 2 行", err.getvalue())
+        for _ in range(2):
+            with redirect_stdout(StringIO()) as out:
+                self.assertEqual(track.claim_remake_input(self.root, "\n".join(lines)), 0)
+            self.assertEqual(out.getvalue().splitlines(), ids)
+        with redirect_stdout(StringIO()) as out:
+            self.assertEqual(track.claim_remake_input(self.root, json.dumps(requests[0], indent=2)), 0)
+        self.assertEqual(out.getvalue().strip(), ids[0])
+        index = Index(self.root)
+        index.sync()
+        series = index.snapshot()["series"]
+        self.assertEqual(len(series), 6)
+        for key, request in zip(ids, requests):
+            items = [s for s in series if s["batchId"] == key]
+            self.assertEqual(len(items), request["count"])
+            self.assertTrue(all(s["stage"] == "planning" and s["planningInput"]["url"] == request["source"]
+                                and s["planningInput"]["idea"] == request["idea"] for s in items))
 
     def test_claim_starts_all_variants_and_preserves_progress_on_retry(self):
         request = dict(requestId="c" * 32, product="示例商品", source="https://example.org/case",

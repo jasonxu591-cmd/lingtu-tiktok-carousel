@@ -2,7 +2,9 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.11** · [Download V1.11 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.11/lingtu-tiktok-carousel-V1.11.zip) · [Overview and tutorial (Chinese)](https://link2.cn/t/image-remake-workflow)
+**Current version V1.12** · [Download V1.12 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.12/lingtu-tiktok-carousel-V1.12.zip) · [Overview and tutorial (Chinese)](https://link2.cn/t/image-remake-workflow)
+
+Select saved examples in 爆款复刻 and click 批量复刻. Choose one product and set the number of carousels per example. With three examples and two carousels each, one request gives your agent six storyboards to plan. In 灵感创作, you can also select covers across collections and request one storyboard per cover.
 
 Open 创作中心 → 爆款复刻 and select 新建复刻. Paste a TikTok photo post link, select a product and the number of carousels, then copy the request to your agent. Review and edit each storyboard in 任务中心 → 待生成 before generating images. Starting with V1.11, a badge beside the workbench name appears when a newer stable release is available.
 

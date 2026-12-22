@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -160,6 +161,34 @@ def register_remake(root, request_id, product, source, count, idea, *, claim=Fal
         day = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
         args = SimpleNamespace(product=product, target=count, source=source, output_dir=f"交付内容/{product}/{day}")
         return start(root, path, args, None, series=series)
+
+
+def claim_input(text, claim):
+    """Accept one JSON object (including pretty-printed JSON) or one request per line."""
+    if not text.strip():
+        raise ValueError("请提供策划资料")
+    try:
+        request = json.loads(text)
+    except json.JSONDecodeError:
+        lines = text.split("\n")
+    else:
+        print(claim(request))
+        return 0
+
+    failed = False
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            print(claim(json.loads(line)))
+        except (KeyError, OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
+            print(f"第 {number} 行接手失败：{error}", file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
+
+
+def claim_remake_input(root, text):
+    return claim_input(text, lambda request: claim_remake(root, request))
 
 
 def claim_remake(root, request):
@@ -334,7 +363,7 @@ def update_attention(path, args, batch):
 def main():
     parser = argparse.ArgumentParser(description="登记本项目的本地图文复刻批次")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("claim-remake", help="从标准输入读取爆款复刻 JSON，登记并开始策划")
+    commands.add_parser("claim-remake", help="从标准输入读取爆款复刻 JSON，每行一个案例，登记并开始策划")
     create = commands.add_parser("start", help="登记一次复刻请求并打印批次 ID")
     create.add_argument("--product", required=True, help="产品素材中的原目录名")
     create.add_argument("--source", required=True, help="案例链接")
@@ -367,8 +396,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "claim-remake":
-            print(claim_remake(PROJECT_ROOT, json.load(sys.stdin)))
-            return 0
+            return claim_remake_input(PROJECT_ROOT, sys.stdin.read())
         if args.command == "start":
             batch_id = args.id if args.id is not None else uuid4().hex
         else:

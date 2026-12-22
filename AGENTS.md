@@ -1,5 +1,7 @@
 # TikTok 图文批量复刻工作流
 
+工作台新增功能或调整界面前，先查看其他页面同类功能的交互和样式。能复用的交互、组件和样式直接复用，保持操作入口、按钮排列和选中状态一致，不要自行另设计一套。
+
 用户要打开工作台时，在项目根目录运行 `python3 dashboard/start_web.py`，确认本机服务就绪后打开 [网页版工作台](http://127.0.0.1:47321/)。
 
 本项目支持 Codex、WorkBuddy、Antigravity（反重力）等 Agent。按需读取 `.agents/skills/` 下 [项目内技能](README.md#项目内技能) 的 `SKILL.md` 和引用文件，执行该目录随附的脚本。同名技能同时存在时，优先使用项目内 `.agents/skills/` 版本，避免不同电脑或不同宿主（`~/.codex/skills`、`~/.workbuddy/skills`、`~/.gemini/config/skills` 等）的全局安装版本影响任务。首次使用见 [快速开始](README.md#快速开始)。

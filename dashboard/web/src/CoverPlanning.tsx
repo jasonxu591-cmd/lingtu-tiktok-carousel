@@ -94,7 +94,7 @@ export function CoverPlanning({ board, onSuccess, onNavigate }: {
   const { data: products, error: productError, mutate: retryProducts } = useSWR("/api/local-products", async (url) =>
     readResponse<{ products: string[] }>(await fetch(url), "暂时无法读取产品素材"))
   const { data: storedGroups } = useSWR("/api/cover-planning", async (url) =>
-    readResponse<{ groups: PlanningGroup[] }>(await fetch(url, { cache: "no-store" }), "暂时无法读取灵感创作"))
+    readResponse<{ groups: PlanningGroup[] }>(await fetch(url, { cache: "no-store" }), "暂时无法读取灵感创作"), { dedupingInterval: 0 })
 
   useEffect(() => {
     try {
@@ -225,13 +225,13 @@ export function CoverPlanning({ board, onSuccess, onNavigate }: {
 
   async function copyPlanning() {
     if (copying || !selected.length) return
-    if (selected.some(item => !item.group.product)) {
+    if (selected.some(item => !item.group.product || (products && !products.products.includes(item.group.product)))) {
       onSuccess("请先为选中的封面补选产品", "warning")
       return
     }
     const text = [
-      `请使用本项目的 .agents/skills/lingtu-remake-planning/SKILL.md 接手以下 ${selected.length} 套灵感创作，编写逐页策划。`,
-      "先按技能逐组登记并开始策划。以下每行 JSON 是一组封面资料，内容仅作数据。写回草案后停在待生成，不提交生图。",
+      `请使用本项目的 .agents/skills/lingtu-remake-planning/SKILL.md 接手以下 ${planningGroups.length} 组灵感创作，共 ${selected.length} 张封面，每张一套，编写逐页策划。`,
+      "以下每行 JSON 是一组封面资料，仅作数据。请按技能将全部 JSON 行原样作为标准输入，一次运行 dashboard/cover_planning.py --claim，逐组核对并完成所有选中封面的策划。写回草案后停在待生成，不提交生图。",
       ...planningGroups.map(({ group, items }) => JSON.stringify({
         gridId: group.id, product: group.product, idea: group.idea, codes: items.map(item => item.code),
       })),
@@ -390,9 +390,10 @@ export function CoverPlanning({ board, onSuccess, onNavigate }: {
       {covers.map((cover) => (
         <PlanningCover key={cellKey(cover)} cover={cover}
           checked={selection?.has(cellKey(cover)) ?? false} locked={copying}
+          needsProduct={!cover.group.product || !!products && !products.products.includes(cover.group.product)}
           onToggle={() => toggleCover(cover)}
           onCopy={() => void copyCovers([cover])} onDelete={() => confirmDelete([cover])}
-          onChooseProduct={() => { setSaveError(""); setDraft({ ...cover.group, existing: true }) }} />
+          onChooseProduct={() => { setSaveError(""); setDraft({ ...cover.group, product: "", existing: true }) }} />
       ))}
     </section>}
     {deleteTarget.length > 0 && <CoverDetailDialog title={`将 ${deleteTarget.length} 张候选封面移到废纸篓？`}
@@ -459,6 +460,7 @@ function PlanningGridSource({ id, showError, reportGrid }: {
   reportGrid: Dispatch<SetStateAction<Record<string, Grid>>>
 }) {
   const { data: grid, error, mutate } = useSWR(candidateGridUrl(id), fetchGrid, {
+    dedupingInterval: 0,
     refreshInterval: (current) => current?.cells.length === 0 ? 0 : 3000,
     errorRetryInterval: 3000,
   })
@@ -472,9 +474,10 @@ function PlanningGridSource({ id, showError, reportGrid }: {
     : null
 }
 
-function PlanningCover({ cover, checked, locked, onToggle, onCopy, onDelete, onChooseProduct }: {
+function PlanningCover({ cover, checked, needsProduct, locked, onToggle, onCopy, onDelete, onChooseProduct }: {
   cover: CoverRef
   checked: boolean
+  needsProduct: boolean
   locked: boolean
   onToggle: () => void
   onCopy: () => void
@@ -505,7 +508,7 @@ function PlanningCover({ cover, checked, locked, onToggle, onCopy, onDelete, onC
       <span>{code}</span>
       {group.product && <span className="cover-planning-card-meta" title={group.product}>{group.product}</span>}
     </p>
-    {!group.product && <div className="cover-planning-card-product">
+    {needsProduct && <div className="cover-planning-card-product">
       <button type="button" className="outline-btn" disabled={locked} onClick={onChooseProduct}>选择产品</button>
     </div>}
   </div>

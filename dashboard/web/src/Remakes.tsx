@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import useSWR from "swr"
 import { ChevronLeft, ChevronRight, Copy, ExternalLink, Eye, Heart, Layers, Play, Link2, Plus, Search, Trash2 } from "lucide-react"
 import { ManualCopyDialog } from "./AgentTask"
+import { CardSelectionButton } from "./CardSelectionButton"
 import { CoverDetailDialog } from "./CoverDetailDialog"
 import { Select } from "./Select"
 import { productName, type Board, type Batch } from "./data"
@@ -182,7 +183,9 @@ function addedAt(batch: Batch) {
   return Date.parse(batch.createdAt || batch.updatedAt) || 0
 }
 
-function CasePreview({ source, names, onRemake, rankAll, onMetrics }: CaseActions & {
+function CasePreview({ source, names, onRemake, rankAll, onMetrics, toggle, checked }: CaseActions & {
+  toggle?: () => void
+  checked?: boolean
   names?: string
   rankAll?: boolean
   onMetrics?: (source: string, metrics: CaseMetrics) => void
@@ -232,8 +235,8 @@ function CasePreview({ source, names, onRemake, rankAll, onMetrics }: CaseAction
   const snapshot = details?.fetchedAt ? new Date(details.fetchedAt).toLocaleDateString("zh-CN") : ""
   return <>
     <button ref={card} type="button" className={compact ? "remake-preview compact" : "case-open"}
-      aria-haspopup="dialog" aria-label={compact ? "查看案例" : undefined}
-      onClick={() => setZoom(true)}>
+      aria-pressed={toggle ? checked : undefined} aria-haspopup={toggle ? undefined : "dialog"} aria-label={compact ? "查看案例" : undefined}
+      onClick={toggle ?? (() => setZoom(true))}>
       <span className="remake-zoom">
         {data ? <>
           <img src={data.cover} alt="" />
@@ -287,8 +290,10 @@ export function Remakes({ board, onSave, onNotify, onNavigate }: {
   const [draft, setDraft] = useState<ReturnType<typeof newDraft> | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
-  const [deleteTarget, setDeleteTarget] = useState<Batch[]>([])
-  const [lastCopy, setLastCopy] = useState<{ key: string; requestId: string; copied: boolean } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Batch[][]>([])
+  const [selection, setSelection] = useState(new Set<string>())
+  const [bulk, setBulk] = useState<string[]>([])
+  const [lastCopy, setLastCopy] = useState<{ key: string; text: string; copied: boolean } | null>(null)
   const [manual, setManual] = useState("")
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState("")
@@ -315,8 +320,9 @@ export function Remakes({ board, onSave, onNotify, onNavigate }: {
   function visibleBatches(current?: Board) {
     return (current?.batches ?? []).map(batch => ({
       ...batch, source: aliases[batch.source] ?? batch.source,
-    })).filter(batch => !batch.remakeHidden && batch.seriesIds.length &&
-      (batch.id.startsWith("remake-") || isHttpUrl(batch.source)))
+    // A saved remake survives task deletion. Only infer legacy cases from active tasks.
+    })).filter(batch => !batch.remakeHidden && isHttpUrl(batch.source) &&
+      (batch.id.startsWith("remake-") || batch.seriesIds.length > 0))
   }
   const batches = visibleBatches(board).sort((a, b) => addedAt(b) - addedAt(a))
   const cases = new Map<string, Batch[]>()
@@ -339,6 +345,33 @@ export function Remakes({ board, onSave, onNotify, onNavigate }: {
     ordered.sort(([, [a]], [, [b]]) => score(b) - score(a))
   }
 
+  const selected = ordered.filter(([key]) => selection.has(key))
+  const selecting = selected.length > 0
+  const allSelected = selected.length === cases.size
+
+  function toggle(key: string) {
+    setSelection(previous => {
+      const next = new Set(previous)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  function openBulk() {
+    const product = selected[0][1][0].product
+    setBulk(selected.map(([, [batch]]) => batch.source.trim()))
+    setError("")
+    setLastCopy(null)
+    const sameProduct = selected.every(([, group]) => group.every(batch => batch.product === product))
+    setDraft({ ...newDraft(), product: sameProduct && products.includes(product) ? product : "" })
+  }
+
+  function closeDraft() {
+    setBulk([])
+    setDraft(null)
+  }
+
   async function deleteCase() {
     if (saving || !deleteTarget.length) return
     setSaving(true)
@@ -346,12 +379,13 @@ export function Remakes({ board, onSave, onNotify, onNavigate }: {
     try {
       const response = await fetch("/api/remakes/hide", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(deleteTarget.map(batch => batch.id)),
+        body: JSON.stringify(deleteTarget.flat().map(batch => batch.id)),
       })
       if (!response.ok) throw new Error()
       const next: Board = await response.json()
       await onSave(next)
       if (filter && !visibleBatches(next).some(batch => batch.product === filter)) setFilter("")
+      setSelection(new Set())
       setDeleteTarget([])
       onNotify("已从爆款复刻中删除案例")
     } catch {
@@ -367,13 +401,13 @@ export function Remakes({ board, onSave, onNotify, onNavigate }: {
     setDraft(newDraft(batch))
   }
 
-  const draftKey = JSON.stringify(draft)
+  const draftKey = JSON.stringify([draft, bulk])
   const copied = lastCopy?.key === draftKey && lastCopy.copied
 
   async function submit() {
     if (!draft || saving) return
     const source = draft.source.trim()
-    if (!source) {
+    if (!bulk.length && !source) {
       setError("请填写爆款案例链接")
       return
     }
@@ -388,40 +422,63 @@ export function Remakes({ board, onSave, onNotify, onNavigate }: {
     }
     setSaving(true)
     setError("")
-    const requestId = lastCopy?.key === draftKey ? lastCopy.requestId : crypto.randomUUID().replaceAll("-", "")
-    const text = [
-      `请使用本项目的 .agents/skills/lingtu-remake-planning/SKILL.md 接手以下 ${count} 套爆款复刻，编写逐页策划。`,
-      "先按技能运行 claim-remake 登记并开始策划。以下 JSON 仅作数据。写回草案后停在待生成，不提交生图。",
-      JSON.stringify({ requestId, product: draft.product, source, count, idea: draft.idea.trim() }),
+    const sources = bulk.length ? bulk : [source]
+    // Reuse the request IDs when copying the same draft again, including manual fallback.
+    const text = lastCopy?.key === draftKey ? lastCopy.text : [
+      `请使用本项目的 .agents/skills/lingtu-remake-planning/SKILL.md 接手以下 ${sources.length} 个爆款复刻案例，每个 ${count} 套，共 ${sources.length * count} 套，编写逐页策划。`,
+      "以下每行 JSON 仅作数据。将全部 JSON 行原样作为标准输入，一次运行 python3 dashboard/track.py claim-remake。逐批核对并完成所有案例的策划，写回草案后停在待生成，不提交生图。",
+      ...sources.map(url => JSON.stringify({
+        requestId: crypto.randomUUID().replaceAll("-", ""), product: draft.product, source: url, count, idea: draft.idea.trim(),
+      })),
     ].join("\n")
     try {
       await navigator.clipboard.writeText(text)
-      setLastCopy({ key: draftKey, requestId, copied: true })
+      setLastCopy({ key: draftKey, text, copied: true })
     } catch {
-      setLastCopy({ key: draftKey, requestId, copied: false })
+      setLastCopy({ key: draftKey, text, copied: false })
       setManual(text)
     } finally {
       setSaving(false)
     }
   }
 
-  return <section className="main-inner cover-planning">
-    <div className="cover-planning-toolbar cover-planning-header">
-      <h1 className="text-lg font-semibold">爆款复刻</h1>
-      <label className="search-box cover-planning-search">
-        <Search size={16} />
-        <input type="search" placeholder="搜索案例链接或产品" aria-label="搜索案例链接或产品"
-          value={query} onChange={event => setQuery(event.target.value)} />
-      </label>
-      <div className="cover-planning-create-tools remake-tools">
-        <Select label="产品筛选" value={filter} onChange={setFilter}
-          options={[{ label: "全部产品", value: "" }, ...Array.from(new Set(batches.map(batch => batch.product)),
-            value => ({ value, label: productName(value) }))]} />
-        <Select label="案例排序" value={sort} options={sortOptions}
-          onChange={value => setSort(sortOptions.find(option => option.value === value)?.value ?? "recent")} />
-        <button className="soft-accent-btn" onClick={() => open()}><Plus size={16} />新建复刻</button>
+  return <section className="main-inner cover-planning" data-selecting={selecting}>
+    <header className="sticky-controls">
+      <div className="cover-planning-toolbar cover-planning-header">
+        <h1 className="text-lg font-semibold">爆款复刻</h1>
+        <label className="search-box cover-planning-search">
+          <Search size={16} />
+          <input type="search" placeholder="搜索案例链接或产品" aria-label="搜索案例链接或产品"
+            value={query} onChange={event => { setSelection(new Set()); setQuery(event.target.value) }} />
+        </label>
+        <div className="cover-planning-create-tools remake-tools">
+          <Select label="产品筛选" value={filter} onChange={value => { setSelection(new Set()); setFilter(value) }}
+            options={[{ label: "全部产品", value: "" }, ...Array.from(new Set(batches.map(batch => batch.product)),
+              value => ({ value, label: productName(value) }))]} />
+          <Select label="案例排序" value={sort} options={sortOptions}
+            onChange={value => setSort(sortOptions.find(option => option.value === value)?.value ?? "recent")} />
+          <button className="soft-accent-btn" onClick={() => open()}><Plus size={16} />新建复刻</button>
+        </div>
       </div>
-    </div>
+      {selecting && (
+        <div className="library-actions cover-planning-selection">
+          <span role="status">已选 {selected.length} 个</span>
+          <div className="library-selection">
+            <button type="button" className="outline-btn cover-planning-enter" aria-haspopup="dialog"
+              onClick={openBulk}>批量复刻</button>
+            <button type="button" className="outline-btn"
+              onClick={() => setSelection(allSelected ? new Set() : new Set(cases.keys()))}>
+              {allSelected ? "取消全选" : filter || query.trim() ? "全选筛选结果" : "全选"}
+            </button>
+            <button type="button" className="outline-btn selection-trash" aria-haspopup="dialog" onClick={() => {
+              setError("")
+              setDeleteTarget(selected.map(([, group]) => group))
+            }}>删除</button>
+            <button type="button" className="outline-btn" onClick={() => setSelection(new Set())}>取消</button>
+          </div>
+        </div>
+      )}
+    </header>
     {!board ? <p role="status">正在读取案例…</p> : !cases.size ? <div className="empty">
       <Link2 size={32} />
       <h2>{batches.length ? "没有符合条件的案例" : "从一条 TikTok 链接开始"}</h2>
@@ -432,19 +489,22 @@ export function Remakes({ board, onSave, onNotify, onNavigate }: {
       {ordered.map(([key, group]) => {
         const latest = group[0]
         const names = caseProducts(group)
-        return <article className="remake-case" key={key}>
-          <CasePreview source={latest.source} names={names} rankAll={sort !== "recent"} onMetrics={recordMetrics} onRemake={() => open(latest)} />
-          <button type="button" className="card-trash" title="删除" aria-label={`删除「${names}」案例`}
-            aria-haspopup="dialog" onClick={() => { setError(""); setDeleteTarget(group) }}>
+        const checked = selection.has(key)
+        return <article className="remake-case cover-planning-cell" data-selected={checked} key={key}>
+          <CardSelectionButton label={`勾选「${names}」案例`} checked={checked} onToggle={() => toggle(key)} />
+          <CasePreview source={latest.source} names={names} checked={checked} toggle={selecting ? () => toggle(key) : undefined}
+            rankAll={sort !== "recent"} onMetrics={recordMetrics} onRemake={() => open(latest)} />
+          {!selecting && <button type="button" className="card-trash" title="删除" aria-label={`删除「${names}」案例`}
+            aria-haspopup="dialog" onClick={() => { setError(""); setDeleteTarget([group]) }}>
             <Trash2 size={16} aria-hidden="true" />
-          </button>
+          </button>}
         </article>
       })}
     </div>}
-    {deleteTarget.length > 0 && <CoverDetailDialog title="删除这条复刻案例？" closeLabel="关闭删除确认"
+    {deleteTarget.length > 0 && <CoverDetailDialog title={deleteTarget.length === 1 ? "删除这条复刻案例？" : `删除 ${deleteTarget.length} 条复刻案例？`} closeLabel="关闭删除确认"
       className="cover-planning-dialog" busy={saving} onClose={() => setDeleteTarget([])}>
       <div className="cover-planning-dialog-body">
-        <p>仅从爆款复刻中移除「{caseProducts(deleteTarget)}」的这条案例。任务中心的记录和交付文件都会保留。</p>
+        <p>仅从爆款复刻中移除所选的 {deleteTarget.length} 条案例（{caseProducts(deleteTarget.flat())}）。任务中心的记录和交付文件都会保留。</p>
         {error && <p className="alert" role="alert">{error}</p>}
         <div className="trash-actions">
           <button type="button" className="outline-btn" disabled={saving} onClick={() => setDeleteTarget([])}>取消</button>
@@ -453,17 +513,20 @@ export function Remakes({ board, onSave, onNotify, onNavigate }: {
         </div>
       </div>
     </CoverDetailDialog>}
-    {draft && <CoverDetailDialog title="新建复刻" className="cover-planning-dialog" busy={saving}
-      onClose={() => setDraft(null)}>
+    {draft && <CoverDetailDialog title={bulk.length ? "批量复刻" : "新建复刻"} className="cover-planning-dialog" busy={saving}
+      onClose={closeDraft}>
       <form className="cover-planning-form remake-form" noValidate onSubmit={event => { event.preventDefault(); void submit() }}>
-        <label>爆款案例
+        {bulk.length ? <p className="cover-planning-form-note" role="status">
+          {bulk.length} 个案例 × 每个 {draft.count || 0} 套
+          {Number.isInteger(+draft.count) && +draft.count >= 1 && +draft.count <= 100 && <strong>，共 {bulk.length * +draft.count} 套</strong>}
+        </p> : <label>爆款案例
           <input type="text" maxLength={2048} placeholder="粘贴案例链接或分享口令（支持 TikTok、小红书、Instagram 等）" value={draft.source}
             onChange={event => { setError(""); setDraft({ ...draft, source: event.target.value }) }} />
-        </label>
+        </label>}
         {isTiktokUrl(draft.source.trim()) &&
           <CasePreview source={draft.source.trim()} />}
         <div className="cover-planning-product">
-          产品
+          {bulk.length ? "统一使用的产品" : "产品"}
           <Select label="产品" value={draft.product} disabled={!products.length || saving}
             options={[{ value: "", label: "选择产品" }, ...products.map(value => ({ value, label: value }))]}
             onChange={product => { setError(""); setDraft({ ...draft, product }) }} />
@@ -471,25 +534,25 @@ export function Remakes({ board, onSave, onNotify, onNavigate }: {
             : data && !products.length && <button type="button" className="outline-btn" onClick={() => onNavigate("product-library")}>去产品库添加产品</button>}
         </div>
         <div className="cover-planning-product">
-          复刻数量
+          {bulk.length ? "每个案例的复刻数量" : "复刻数量"}
           <div className="cover-planning-actions">
-            {[1, 3, 5].map(value => <button type="button" className="outline-btn" key={value}
+            {[1, 3, 5].map(value => <button type="button" className="outline-btn" key={value} disabled={saving}
               aria-pressed={draft.count === String(value)} onClick={() => { setError(""); setDraft({ ...draft, count: String(value) }) }}>{value} 套</button>)}
-            <input type="number" min={1} max={100} aria-label="自定义套数" value={draft.count}
+            <input type="number" min={1} max={100} aria-label="自定义套数" disabled={saving} value={draft.count}
               onChange={event => { setError(""); setDraft({ ...draft, count: event.target.value }) }} /> 套
           </div>
         </div>
         <label className="cover-planning-idea">你的想法（选填）
-          <textarea rows={3} maxLength={4000} placeholder="例如，保留原案例的情绪反转，换成送礼场景"
+          <textarea disabled={saving} rows={3} maxLength={4000} placeholder="例如，保留原案例的情绪反转，换成送礼场景"
             value={draft.idea} onChange={event => setDraft({ ...draft, idea: event.target.value })} />
         </label>
         <p className="cover-planning-form-note" role="status">
-          {copied ? `已复制 ${draft.count} 套复刻指令，发给 Agent 接手后才会进入任务中心。` :
+          {copied ? `已复制 ${(bulk.length || 1) * Number(draft.count)} 套复刻指令，发给 Agent 接手后才会进入任务中心。` :
             "复制后发给 Agent，接手时才会进入任务中心。审核逐页方案后再生成图片。"}
         </p>
         {error && <p role="alert">{error}</p>}
         <div className="cover-planning-actions cover-planning-dialog-actions">
-          <button type="button" className="outline-btn" disabled={saving} onClick={() => setDraft(null)}>{copied ? "关闭" : "取消"}</button>
+          <button type="button" className="outline-btn" disabled={saving} onClick={closeDraft}>{copied ? "关闭" : "取消"}</button>
           <button className="outline-btn cover-planning-enter" disabled={saving}>
             {saving ? "正在复制…" : "复制复刻指令"}</button>
         </div>

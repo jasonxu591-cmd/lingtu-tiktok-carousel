@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from io import BytesIO
+from contextlib import redirect_stderr, redirect_stdout
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -183,6 +184,42 @@ class CoverPlanningTest(unittest.TestCase):
             self.assertEqual(set(items), {1, 3, 16})
             self.assertEqual(items[3]["draft"]["pages"], draft_edit["pages"])
 
+    def test_claim_cover_input_across_groups_and_retry(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            buffer = BytesIO()
+            Image.new("RGB", (40, 40)).save(buffer, format="PNG")
+            requests = []
+            for i in range(3):
+                grid_id = f"{i:032x}"
+                product = f"商品{i}"
+                (root / "产品素材" / product).mkdir(parents=True)
+                codes = cover_planning.save_grid(root, grid_id, buffer.getvalue())
+                requests.append(dict(gridId=grid_id, product=product, idea=f"创意\n{i}", codes=[codes[2], codes[6]]))
+
+            def run(groups, expected_status):
+                text = "\n".join(json.dumps(group, ensure_ascii=False) for group in groups)
+                with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                    self.assertEqual(cover_planning.claim_cover_input(root, text), expected_status)
+                if expected_status:
+                    self.assertIn("第 2 行", err.getvalue())
+                return [json.loads(line) for line in out.getvalue().splitlines()]
+
+            bad = {**requests[1], "codes": requests[0]["codes"]}
+            partial = run([requests[0], bad, requests[2]], 1)
+            self.assertEqual([entry["batch"] for entry in partial], ["cover-" + requests[i]["gridId"] for i in (0, 2)])
+            self.assertEqual([entry["added"] for entry in run(requests, 0)], [0, 2, 0])
+            for request, result in zip(requests, run(requests, 0)):
+                self.assertEqual(result, dict(batch="cover-" + request["gridId"], series=["s02", "s06"], added=0))
+            self.assertEqual(run(requests[:1], 0), [partial[0] | {"added": 0}])
+            index = Index(root)
+            index.sync()
+            items = index.snapshot()["series"]
+            self.assertEqual(len(items), 6)
+            self.assertEqual({(item["name"], item["product"], item["planningInput"]["idea"], item["stage"])
+                              for item in items},
+                             {(code, r["product"], r["idea"], "planning") for r in requests for code in r["codes"]})
+
     def test_agent_claim_starts_only_selected_covers_once(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
@@ -211,7 +248,7 @@ class CoverPlanningTest(unittest.TestCase):
             self.assertEqual(set(cover_planning.candidate_codes(root, grid_id, codes)),
                              set(codes) - set(range(2, 7)))
 
-    def test_deleted_planning_series_does_not_return_to_candidates(self):
+    def test_deleted_planning_series_returns_with_same_code_and_new_job(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             grid_id = "a" * 32
@@ -236,15 +273,51 @@ class CoverPlanningTest(unittest.TestCase):
             )
             self.assertEqual(result["failures"], {})
             self.assertEqual([item["name"] for item in result["board"]["series"]], [codes[2]])
-            self.assertEqual(cover_planning.candidate_codes(root, grid_id, codes), candidates)
-            self.assertEqual(cover_planning.cover_by_code(root, codes[1])["cell"], 1)
-            with self.assertRaisesRegex(cover_planning.GridConflict, codes[1]):
-                cover_planning.register_batch(root, grid_id, product, "", [1, 3])
-            with self.assertRaisesRegex(cover_planning.GridConflict, "已删除"):
-                cover_planning.trash_cells(root, grid_id, [1, 3], lambda _: self.fail("不能移除混入已删除封面的选项"))
-            self.assertEqual(cover_planning.candidate_codes(root, grid_id, codes), candidates)
-            _, added = cover_planning.register_batch(root, grid_id, product, "", [3])
-            self.assertEqual(added, 1)
+            self.assertEqual(cover_planning.candidate_codes(root, grid_id, codes), {1: codes[1], **candidates})
+            request = dict(gridId=grid_id, product=product, idea="重新策划", codes=[codes[1], codes[3]])
+            result = cover_planning.claim_covers(root, request)
+            self.assertEqual(result["series"], ["s01-r2", "s03"])
+            self.assertEqual(cover_planning.claim_covers(root, request)["added"], 0)
+            index.sync()
+            current = {s["name"]: s for s in index.snapshot()["series"]}
+            self.assertEqual(set(current), {codes[i] for i in (1, 2, 3)})
+            self.assertNotEqual(current[codes[1]]["id"], first["id"])
+            self.assertEqual(current[codes[1]]["stage"], "planning")
+            self.assertEqual(current[codes[2]]["stage"], "pending")
+            manifest = root / ".dashboard/batches" / f"cover-{grid_id}.json"
+            entries = {s["id"]: s for s in json.loads(manifest.read_text())["series"]}
+            self.assertTrue(entries["s01"]["discardedAt"])
+            self.assertNotEqual(entries["s01"]["job"], entries["s01-r2"]["job"])
+            self.assertNotEqual(entries["s01"]["coverJob"], entries["s01-r2"]["coverJob"])
+
+    def test_fully_deleted_grid_can_be_replanned_or_trashed(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            grid_id = "c" * 32
+            buffer = BytesIO()
+            Image.new("RGB", (40, 40)).save(buffer, format="PNG")
+            codes = cover_planning.save_grid(root, grid_id, buffer.getvalue())
+            for product in ("原商品", "新商品"):
+                (root / "产品素材" / product).mkdir(parents=True)
+            request = dict(gridId=grid_id, product="原商品", idea="", codes=list(codes.values()))
+            cover_planning.claim_covers(root, request)
+            self.assertEqual(cover_planning.pending_groups(root), [])
+            index = Index(root)
+            index.sync()
+            items = index.snapshot()["series"]
+            result = index.remove_progress({s["id"]: (s["status"], s["updatedAt"]) for s in items})
+            self.assertEqual(result["failures"], {})
+            self.assertEqual(cover_planning.pending_groups(root)[0]["id"], grid_id)
+            self.assertEqual(cover_planning.candidate_codes(root, grid_id, codes), codes)
+            cover_planning.trash_cells(root, grid_id, [2], lambda paths: paths[0].rename(root / "trash.jpg"))
+            with self.assertRaises(FileNotFoundError):
+                cover_planning.cover_by_code(root, codes[2])
+            (root / "产品素材" / "原商品").rmdir()
+            result = cover_planning.claim_covers(root, dict(request, product="新商品", codes=[codes[1]]))
+            self.assertEqual(result["series"], ["s01-r2"])
+            index.sync()
+            self.assertEqual([(s["product"], s["name"]) for s in index.snapshot()["series"]], [("新商品", codes[1])])
+            self.assertEqual(cover_planning.pending_groups(root)[0]["product"], "新商品")
 
     def test_backfill_and_concurrent_lookup_keep_globally_unique_codes(self):
         with TemporaryDirectory() as temporary:

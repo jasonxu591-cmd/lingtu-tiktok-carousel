@@ -7,13 +7,10 @@
   flex-direction: column;
   width: 100%;
   height: 100%;
-  overflow: hidden;
   text-align: left;
-  background: white;
-  border: 1px solid var(--gray-200);
-  border-radius: var(--radius-md);
+  border-radius: inherit;
 }
-.case-open:hover { border-color: var(--accent-300); }
+.remake-case[data-selected="false"]:hover { border-color: var(--accent-300); }
 .case-open:hover strong { color: var(--accent-700); }
 .case-open:focus-visible { outline: 2px solid var(--accent-500); outline-offset: -2px; }
 .case-open:focus-visible .remake-zoom { border-radius: inherit; }
@@ -80,7 +77,6 @@
   border-color: currentColor;
   background: var(--accent-100);
 }
-.progress-card-info .task-copy { color: var(--color-accent); margin-top: 8px; }
 
 .remake-preview, .case-open .remake-zoom {
   display: grid;

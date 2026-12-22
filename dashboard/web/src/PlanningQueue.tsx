@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Check, ImageIcon, Square, Trash2, Workflow } from "lucide-react"
-import { coverPreviewUrl, productName, progressLabel, type Series } from "./data"
+import { coverPreviewUrl, productName, progressLabel, seriesProgressLabel, type Series } from "./data"
 import { type GuideView } from "./OnboardingGuide"
 import "./planning-queue.css"
 
@@ -89,7 +89,7 @@ export function PlanningQueue({ series, stage, origin, deleting, hasAnyActive, h
                   <strong>{item.name}</strong>
                   <span className="progress-card-meta">
                     <small>{productName(item.product)}</small>
-                    <small>{origin(item)} · {status}</small>
+                    <small>{origin(item)} · {seriesProgressLabel(item)}</small>
                   </span>
                 </span>
               </button>

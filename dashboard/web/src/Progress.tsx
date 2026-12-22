@@ -21,7 +21,7 @@ interface Props {
   batches: Board["batches"]
 }
 
-const filters = ["all", "planning", "planned", "generating", "review"] as const
+const filters = ["planning", "planned", "generating", "review"] as const
 type ActiveStage = (typeof filters)[number]
 
 async function updatePlanning(path: string, input: object): Promise<Board> {
@@ -39,7 +39,7 @@ const productFilterKey = "lingtu.progress.selectedProducts"
 
 export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigate, batches }: Props) {
   const activeSeries = series.filter((item) => progressStage(item) !== "delivered")
-  const [filter, setFilter] = useState<ActiveStage>("all")
+  const [filter, setFilter] = useState<ActiveStage>("planning")
   const [source, setSource] = useState("")
   const byBatch = new Map(batches.map(batch => [batch.id, batch]))
   function origin(item: Series) {
@@ -71,16 +71,15 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
   const matching = productMatches
     .filter((item) => (!filterDate || item.date === filterDate) && (!source || origin(item) === source))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  const byStage: Record<ActiveStage, Series[]> = { all: matching, planning: [], planned: [], generating: [], review: [] }
+  const byStage: Record<ActiveStage, Series[]> = { planning: [], planned: [], generating: [], review: [] }
   for (const item of matching) {
     const stage = progressStage(item)
-    if (stage !== "delivered" && stage !== "pending") byStage[stage].push(item)
+    if (stage !== "delivered") byStage[stage === "pending" ? "planning" : stage].push(item)
   }
   const results = byStage[filter]
   const planningQueue = filter === "planning"
   const selectable = results.filter(canRemove)
   const selected = selectable.filter((item) => selectedIds?.has(item.id))
-  const waiting = selected.filter(item => progressStage(item) === "pending" && item.planningInput)
   const draftsToGenerate = selected.filter((item) => item.batchId && item.draft)
   const allSelected = selectable.length > 0 && selected.length === selectable.length
   const openDraft = activeSeries.find((item) => item.id === draftId && item.draft)
@@ -219,7 +218,7 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
                     if (filter !== id) resetResults()
                     setFilter(id)
                   }}>
-                  {id === "all" ? "全部" : progressLabel[id]}
+                  {progressLabel[id]}
                   {count > 0 && <span className="progress-filter-count">{count}</span>}
                 </button>
               )
@@ -257,10 +256,6 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
                 <button type="button" className="outline-btn progress-primary"
                   onClick={() => void copyLocation()}>复制</button>
               )}
-              {waiting.length > 0 && (
-                <button type="button" className="outline-btn progress-primary"
-                  onClick={() => void copyPlanning(waiting)}>复制待接手指令（{waiting.length}）</button>
-              )}
               {draftsToGenerate.length > 0 && (
                 <button type="button" className="outline-btn progress-primary" disabled={!draftsToGenerate.length}
                   onClick={() => void copyGeneration(draftsToGenerate)}>
@@ -287,7 +282,6 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
               selected={selectedIds && canRemove(item) ? selectedIds.has(item.id) : undefined}
               onSelect={() => {
                 if (selectedIds && canRemove(item)) toggleSelected(item.id)
-                else if (progressStage(item) === "pending") void copyPlanning([item])
                 else if (item.draft) setDraftId(item.id)
                 else onSelect(item.id)
               }}
@@ -300,7 +294,7 @@ export function Progress({ series, onSelect, onBoardChange, onSuccess, onNavigat
         <div className="empty">
           <Workflow size={32} />
           <h2>{activeSeries.length && hasFilters ? "暂无符合筛选条件的图文"
-            : filter === "all" ? "暂无进行中的任务" : `暂无${progressLabel[filter]}的图文`}</h2>
+            : `暂无${progressLabel[filter]}的图文`}</h2>
           {!activeSeries.length && (
             <>
               <p className="empty-hint">
@@ -569,7 +563,6 @@ function SeriesCard({ series, origin, selected, onSelect, onToggleSelected, onRe
             <small>{productName(series.product)}</small>
             <small>{origin} · {seriesProgressLabel(series)}</small>
           </span>
-          {stage === "pending" && selected === undefined && <small className="task-copy">重新复制指令</small>}
         </span>
       </button>
       {onToggleSelected && (

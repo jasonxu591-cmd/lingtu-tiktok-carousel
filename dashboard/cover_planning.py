@@ -156,7 +156,7 @@ def entered_cells(batch):
     for entry in batch.get("series") or []:
         planning = entry.get("planningInput") if isinstance(entry, dict) else None
         cell = planning.get("cell") if isinstance(planning, dict) else None
-        if type(cell) is int and cell in CELLS:
+        if type(cell) is int and cell in CELLS and not entry.get("discardedAt"):
             cells[cell] = entry
     return cells
 
@@ -231,7 +231,7 @@ def pending_groups(root):
             continue
         product = request.get("product") if request and isinstance(request.get("product"), str) else ""
         idea = request.get("idea") if request and isinstance(request.get("idea"), str) else ""
-        if batch and not product and isinstance(batch.get("product"), str):
+        if batch and isinstance(batch.get("product"), str):
             product = batch["product"]
         if batch and not idea:
             for entry in batch.get("series") or []:
@@ -249,10 +249,7 @@ def trash_cells(root, grid_id, cells, move_to_trash):
         codes = cover_codes(root, grid_id)
         batch = directory / f"cover-{grid_id}.json"
         entered = entered_cells(read_batch(batch) or {})
-        registered = [entered[cell] for cell in cells if cell in entered]
-        if any(entry.get("discardedAt") for entry in registered):
-            raise GridConflict("所选封面中有已删除的封面，请重新选择剩余候选")
-        if registered:
+        if any(cell in entered for cell in cells):
             raise GridConflict("已进入策划的封面请到任务中心处理")
         if any(cell not in codes for cell in cells):
             raise ValueError("请选择有效的候选封面")
@@ -454,6 +451,11 @@ def save_grid(root, grid_id, content, captions=None):
 
 
 def register_batch(root, grid_id, product, idea, cells, *, claim=False):
+    batch_id, added, _ = _register_cells(root, grid_id, product, idea, cells, claim=claim)
+    return batch_id, added
+
+
+def _register_cells(root, grid_id, product, idea, cells, *, claim):
     chosen = sorted(cells)
     if not chosen or len(chosen) != len(set(chosen)) or any(cell not in CELLS for cell in chosen):
         raise ValueError("请选择 1 至 16 张不同的封面")
@@ -462,8 +464,13 @@ def register_batch(root, grid_id, product, idea, cells, *, claim=False):
     captions = grid_captions(grid_directory(root, grid_id))
     batch_id = f"cover-{grid_id}"
 
-    def entry_for(cell):
+    def entry_for(cell, used_ids):
+        # Keep the FM number, but never reuse a discarded task's draft or job directory.
         series_id = f"s{cell:02d}"
+        attempt = 1
+        while series_id in used_ids:
+            attempt += 1
+            series_id = f"s{cell:02d}-r{attempt}"
         work_id = f"{batch_id}-{series_id}"
         return {
             **({"planningStarted": True} if claim else {}),
@@ -483,28 +490,32 @@ def register_batch(root, grid_id, product, idea, cells, *, claim=False):
             cell_image(root, grid_id, cell)
         path = directory / f"{batch_id}.json"
         existing = read_batch(path)
-        if existing is not None:
+        history = existing["series"] if existing else []
+        present = entered_cells(existing or {})
+        used_ids = {entry["id"] for entry in history}
+        added = [entry_for(cell, used_ids) for cell in chosen if cell not in present]
+        if existing and any(not entry.get("discardedAt") for entry in history):
             if existing.get("product") != product:
                 raise GridConflict("这组封面已按其他产品进入策划，请到任务中心查看")
-            present = entered_cells(existing)
-            discarded = [codes[cell] for cell in chosen if present.get(cell, {}).get("discardedAt")]
-            if discarded:
-                raise GridConflict(f"已删除的封面不能再次登记：{'、'.join(discarded)}")
-            added = [entry_for(cell) for cell in chosen if cell not in present]
             pending = [present[cell] for cell in chosen if claim and cell in present
                        and not present[cell].get("planningStarted") and not present[cell].get("draft")]
             for entry in pending:
                 track.mark_planning(entry)
             if added or pending:
-                existing["series"].extend(added)
-                existing["target"] = len(existing["series"])
+                history.extend(added)
+                existing["target"] = sum(not item.get("discardedAt") for item in history)
                 track.save(path, existing)
-            return batch_id, len(added)
-        series = [entry_for(cell) for cell in chosen]
-        day = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
-        args = SimpleNamespace(product=product, target=len(series), source=f"灵感创作 / {grid_id}",
-                               output_dir=f"交付内容/{product}/{day}")
-        return track.start(root, path, args, None, series=series), len(series)
+        else:
+            # A fully retired group can be planned again with today's output directory.
+            for entry in history:
+                entry.setdefault("product", existing["product"])
+                entry.setdefault("outputDir", existing["outputDir"])
+            day = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+            args = SimpleNamespace(product=product, target=len(added), source=f"灵感创作 / {grid_id}",
+                                   output_dir=f"交付内容/{product}/{day}")
+            track.start(root, path, args, None, series=history + added)
+        active = {**present, **entered_cells({"series": added})}
+        return batch_id, len(added), [active[cell]["id"] for cell in cells]
 
 
 def claim_covers(root, request):
@@ -523,18 +534,25 @@ def claim_covers(root, request):
         if cover["gridId"] != grid_id:
             raise GridConflict(f"{code} 不属于指定合集")
         cells.append(cover["cell"])
-    batch_id, added = register_batch(root, grid_id, product, idea.strip(), cells, claim=True)
-    return {"batch": batch_id, "series": [f"s{cell:02d}" for cell in cells], "added": added}
+    batch_id, added, series = _register_cells(root, grid_id, product, idea.strip(), cells, claim=True)
+    return {"batch": batch_id, "series": series, "added": added}
+
+
+def claim_cover_input(root, text):
+    def claim_group(request):
+        return json.dumps(claim_covers(root, request), ensure_ascii=False)
+
+    return track.claim_input(text, claim_group)
 
 
 if __name__ == "__main__":
     import argparse
     import sys
 
-    parser = argparse.ArgumentParser(description="从标准输入接手一组灵感创作封面")
+    parser = argparse.ArgumentParser(description="从标准输入接手灵感创作封面，每行一组 JSON")
     parser.add_argument("--claim", action="store_true", required=True)
     parser.parse_args()
     try:
-        print(json.dumps(claim_covers(track.PROJECT_ROOT, json.load(sys.stdin)), ensure_ascii=False))
+        sys.exit(claim_cover_input(track.PROJECT_ROOT, sys.stdin.read()))
     except (ValueError, OSError, sqlite3.Error) as error:
         sys.exit(str(error))
