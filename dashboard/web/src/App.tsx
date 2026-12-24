@@ -1,3 +1,4 @@
+import { CreatorHall, hallRoutes, type HallRoute } from "./CreatorHall"
 import { ReleaseUpdate } from "./ReleaseUpdate"
 import { Remakes } from "./Remakes"
 import { CoverPlanning } from "./CoverPlanning"
@@ -29,6 +30,7 @@ type View =
   | "remakes"
   | "product-library"
   | "authorizations"
+  | HallRoute
   | "auto-publishing"
   | "auto-publish-submit"
 
@@ -49,10 +51,36 @@ function readMethod() {
 
 const defaultView: View = "product-library"
 
+function isHallRoute(hash: string): hash is HallRoute {
+  return Object.prototype.hasOwnProperty.call(hallRoutes, hash)
+}
+
+const hallPreferenceKey = "lingtu.creatorHall.lastView"
+
+function hallPreference(route: HallRoute, query?: string) {
+  return { route, unacceptedOnly: new URLSearchParams(query).get("unaccepted") === "1" }
+}
+
+function readHallPreference() {
+  const [route, query] = window.location.hash.slice(1).split("?")
+  if (isHallRoute(route)) return hallPreference(route, query)
+  try {
+    const [saved, params] = (localStorage.getItem(hallPreferenceKey) ?? "").split("?")
+    if (isHallRoute(saved)) return hallPreference(saved, params)
+  } catch {
+    // 浏览器禁用存储时仍可在当前工作台内记住选择。
+  }
+  return hallPreference("creator-hall")
+}
+
+function hallHash(route: HallRoute, unacceptedOnly: boolean) {
+  return unacceptedOnly ? route + "?unaccepted=1" : route
+}
+
 function locationView(): View | null {
-  const hash = window.location.hash.slice(1)
+  const hash = window.location.hash.slice(1).split("?")[0]
   return hash === "library" || hash === "progress" ||
-    hash === "remakes" || hash === "cover-planning" || hash === "product-library" || hash === "authorizations" ||
+    hash === "remakes" || hash === "cover-planning" || hash === "product-library" || hash === "authorizations" || isHallRoute(hash) ||
     hash === "auto-publishing" || hash === "auto-publish-submit"
     ? hash : null
 }
@@ -75,6 +103,10 @@ export function App() {
     }
   )
   const [activeView, setView] = useState<View>(() => locationView() ?? defaultView)
+  const [{ route: lastHallRoute, unacceptedOnly }, setHallPreference] = useState(readHallPreference)
+  const [hallDraft, setHallDraft] = useState<{ method: Method, product: string }>()
+  const [hallProduct, setHallProduct] = useState<string>()
+  const [libraryProduct, setLibraryProduct] = useState<string>()
   const [publishSelection, setPublishSelection] = useState<string[]>([])
   const [autoPublishingTab, setAutoPublishingTab] = useState<"accounts" | "records">("accounts")
   const [product, setProduct] = useState("")
@@ -99,12 +131,25 @@ export function App() {
   useEffect(() => {
     const change = () => {
       const next = locationView() ?? defaultView
+      if (next !== "cover-planning" && next !== "remakes") setHallDraft(undefined)
+      if (next !== "creator-hall/mine") setHallProduct(undefined)
+      if (next !== "product-library" && next !== "cover-planning" && next !== "remakes") setLibraryProduct(undefined)
+      if (isHallRoute(next)) setHallPreference(readHallPreference())
       setView(next)
       setSelected(null)
     }
     window.addEventListener("hashchange", change)
     return () => window.removeEventListener("hashchange", change)
   }, [])
+
+  useEffect(() => {
+    if (!isHallRoute(activeView)) return
+    try {
+      localStorage.setItem(hallPreferenceKey, hallHash(activeView, unacceptedOnly))
+    } catch {
+      // 地址栏仍保留当前选择。
+    }
+  }, [activeView, unacceptedOnly])
 
   useEffect(() => {
     if (!notification) return
@@ -163,7 +208,7 @@ export function App() {
     setSelected(null)
     if (filter !== undefined) setProduct(filter)
     if (locationView() !== next) {
-      window.location.hash = next
+      window.location.hash = isHallRoute(next) ? hallHash(next, unacceptedOnly) : next
       if (next !== "cover-planning" && next !== "remakes") window.scrollTo(0, 0)
     }
   }
@@ -218,6 +263,10 @@ export function App() {
             >
               交付内容
             </button>
+            <button className="nav-item" aria-current={isHallRoute(activeView) ? "page" : undefined}
+              onClick={() => go(lastHallRoute)}>
+              任务广场
+            </button>
           </nav>
           <div className="header-actions">
             {(library || activeView === "progress") && syncError && (
@@ -233,13 +282,22 @@ export function App() {
         </div>
       </header>
       <main aria-label={
-        authorizations ? "授权信息"
+        isHallRoute(activeView) ? "任务广场" : authorizations ? "授权信息"
           : autoPublishing || autoPublishSubmit ? "自动发布"
           : method ? methods.find(option => option.value === method)?.label
           : productLibrary ? "产品库"
           : undefined
       }>
-        {authorizations ? (
+        {isHallRoute(activeView) ? (
+          <CreatorHall route={activeView} unacceptedOnly={unacceptedOnly} initialProduct={hallProduct} onCreate={(method, product) => {
+            setLibraryProduct(product)
+            setHallDraft({ method, product })
+            go(method)
+          }} onOpenProduct={(product) => {
+            setLibraryProduct(product)
+            go("product-library")
+          }} onNotify={notify} />
+        ) : authorizations ? (
           <CliAuthorizations onRefresh={refreshCliStatus} />
         ) : autoPublishing ? (
           <AutoPublishing
@@ -265,14 +323,18 @@ export function App() {
         ) : method ? (
           <>
             <Activity mode={method === "cover-planning" ? "visible" : "hidden"}>
-              <CoverPlanning board={board} onSuccess={notify} onNavigate={go} />
+              <CoverPlanning initialProduct={hallDraft?.method === "cover-planning" ? hallDraft.product : undefined} board={board} onSuccess={notify} onNavigate={go} />
             </Activity>
             <Activity mode={method === "remakes" ? "visible" : "hidden"}>
-              <Remakes board={board} onSave={savePlanningBatch} onNotify={notify} onNavigate={go} />
+              <Remakes initialProduct={hallDraft?.method === "remakes" ? hallDraft.product : undefined} board={board} onSave={savePlanningBatch} onNotify={notify} onNavigate={go} />
             </Activity>
           </>
         ) : productLibrary ? (
-          <ProductLibrary board={board} onNotify={notify} onNavigate={(view: GuideView) => go(view)} />
+          <ProductLibrary board={board} onNotify={notify} onNavigate={(view: GuideView) => go(view)} initialProduct={libraryProduct}
+            onOpenTask={(product) => {
+              setHallProduct(product)
+              go("creator-hall/mine")
+            }} />
         ) : (
           <div className="main-inner">
             {syncError && (

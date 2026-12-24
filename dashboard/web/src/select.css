@@ -67,7 +67,7 @@
 }
 
 .select-option[aria-selected="true"] {
-  color: var(--color-accent);
+  color: var(--secondary-foreground);
   font-weight: 600;
 }
 

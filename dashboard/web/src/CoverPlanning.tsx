@@ -64,7 +64,8 @@ async function fetchGrid(url: string): Promise<Grid | null> {
   return response.status === 404 ? null : readResponse<Grid>(response, "暂时无法读取封面合集")
 }
 
-export function CoverPlanning({ board, onSuccess, onNavigate }: {
+export function CoverPlanning({ initialProduct, board, onSuccess, onNavigate }: {
+  initialProduct?: string
   board?: Board
   onSuccess: (message: string, tone?: "success" | "warning") => void
   onNavigate: (view: GuideView) => void
@@ -78,7 +79,7 @@ export function CoverPlanning({ board, onSuccess, onNavigate }: {
       return ""
     }
   })
-  const [draft, setDraft] = useState<PlanningDraft | null>(null)
+  const [draft, setDraft] = useState<PlanningDraft | null>(() => initialProduct ? { id: crypto.randomUUID().replaceAll("-", ""), product: initialProduct, idea: "为任务广场商品创作原创封面，突出产品真实卖点。" } : null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState("")
   const [gridsByGroup, setGridsByGroup] = useState<Record<string, Grid>>({})

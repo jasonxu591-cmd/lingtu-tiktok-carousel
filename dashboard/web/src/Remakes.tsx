@@ -281,13 +281,14 @@ function newDraft(batch?: Batch) {
   }
 }
 
-export function Remakes({ board, onSave, onNotify, onNavigate }: {
+export function Remakes({ initialProduct, board, onSave, onNotify, onNavigate }: {
+  initialProduct?: string
   board?: Board
   onSave: (board: Board) => Promise<void>
   onNotify: (message: string) => void
   onNavigate: (view: GuideView) => void
 }) {
-  const [draft, setDraft] = useState<ReturnType<typeof newDraft> | null>(null)
+  const [draft, setDraft] = useState<ReturnType<typeof newDraft> | null>(() => initialProduct ? { ...newDraft(), product: initialProduct, idea: "为任务广场商品创作原创封面，突出产品真实卖点。" } : null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [deleteTarget, setDeleteTarget] = useState<Batch[][]>([])

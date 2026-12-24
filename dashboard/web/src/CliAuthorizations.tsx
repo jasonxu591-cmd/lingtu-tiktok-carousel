@@ -1,5 +1,6 @@
 import { RefreshCw } from "lucide-react"
 import useSWR from "swr"
+import { localHall } from "./creator/environment"
 import "./cli-authorizations.css"
 
 const products = {
@@ -80,6 +81,11 @@ export function CliAuthorizations({ onRefresh }: { onRefresh: () => void }) {
     focusThrottleInterval: 15000,
     shouldRetryOnError: false,
   })
+  const { data: creator, mutate: refreshCreator } = useSWR(localHall ? "/api/creator-hall?page=1" : null, async url => {
+    const response = await fetch(url, { cache: "no-store" })
+    if (!response.ok) throw new Error()
+    return response.json() as Promise<{ accountId?: number }>
+  }, { shouldRetryOnError: false })
   const setup = data?.state === "missing" || data?.state === "upgrade_required"
   const issue = error || data?.state === "unavailable"
   const rows = data?.products
@@ -93,6 +99,7 @@ export function CliAuthorizations({ onRefresh }: { onRefresh: () => void }) {
           disabled={isValidating}
           onClick={() => {
             void mutate()
+            if (localHall) void refreshCreator()
             onRefresh()
           }}
         >
@@ -101,6 +108,9 @@ export function CliAuthorizations({ onRefresh }: { onRefresh: () => void }) {
         </button>
       </div>
 
+      {localHall && <p className="authorization-notice">
+        任务广场 · 本机测试{creator?.accountId ? " · 创作人账号 " + creator.accountId : ""}
+      </p>}
       {setup && (
         <details className="authorization-notice">
           <summary>{data.state === "missing" ? "灵途 CLI 未安装" : "灵途 CLI 需要升级"} · 查看操作指引</summary>

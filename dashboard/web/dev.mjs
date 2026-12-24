@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
-import { createServer } from "vite"
+import { createServer, loadEnv } from "vite"
 
 const { values } = parseArgs({
   options: {
@@ -26,7 +26,7 @@ const venv = join(root, ".dashboard", "venv", windows ? "Scripts/python.exe" : "
 const python = existsSync(venv) ? venv : windows ? "python" : "python3"
 const api = spawn(python, [join(root, "dashboard", "server.py"), "--api-only", "--port", "0"], {
   cwd: root,
-  env: process.env,
+  env: { ...process.env, ...loadEnv("development", web, "LINGTU_LOCAL_DELIVERY_CLI") },
   stdio: ["ignore", "pipe", "inherit"],
   windowsHide: true,
 })

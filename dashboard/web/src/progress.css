@@ -365,6 +365,7 @@
 
 .outline-btn.progress-primary:hover:not(:disabled) {
   background: var(--accent-100);
+  color: var(--secondary-foreground);
 }
 
 .progress-draft-role {

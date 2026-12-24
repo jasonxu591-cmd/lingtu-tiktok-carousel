@@ -1,9 +1,11 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import type { Hall } from "./CreatorHall"
 import { ProductModel } from "./ProductModel"
-import { Images, ArrowUpRight, Camera, ChevronLeft, ChevronRight, CircleAlert, FileText, ImageOff, LoaderCircle, Search, Trash2, X } from "lucide-react"
+import { Images, ArrowUpRight, Camera, Check, ChevronLeft, ChevronRight, CircleAlert, Copy, FileText, ImageOff, LoaderCircle, Search, Trash2, X } from "lucide-react"
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import useSWR from "swr"
+import { ManualCopyDialog } from "./AgentTask"
 import { CoverDetailDialog } from "./CoverDetailDialog"
 import { OnboardingCard, type GuideView } from "./OnboardingGuide"
 import { Select } from "./Select"
@@ -111,18 +113,47 @@ function coverAsset(product: Product): Material | undefined {
   return product.assets.find((item) => item.available)
 }
 
-export function ProductLibrary({ board, onNotify, onNavigate }: {
+export function ProductLibrary({ board, onNotify, onNavigate, onOpenTask, initialProduct }: {
   board?: Board
   onNotify: (message: string, tone?: "success" | "warning") => void
   onNavigate: (view: GuideView) => void
+  onOpenTask: (product: string) => void
+  initialProduct?: string
 }) {
   const { data, error, mutate } = useSWR<{ products: Product[] }>(
     "/api/product-library", fetchProducts
   )
   const [typeFilter, setTypeFilter] = useState<ProductType>(readStoredTypeFilter)
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedId, setSelectedId] = useState(readStoredProductId)
+  const [selectedId, setSelectedId] = useState(() => initialProduct || readStoredProductId())
   const products = data?.products ?? []
+
+  const { data: hall, error: hallError } = useSWR<Hall>(
+    products.length ? "/api/creator-hall?page=1" : null,
+    async (url: string) => {
+      const response = await fetch(url, { cache: "no-store" })
+      if (!response.ok) throw new Error()
+      return response.json()
+    }, { shouldRetryOnError: false },
+  )
+  const linkedProducts = new Set(!hallError && hall?.state === "enabled"
+    ? hall.tasks.filter(task => task.localExists).map(task => task.product) : [])
+
+  const opened = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!initialProduct || opened.current === initialProduct || !data) return
+    const matched = data.products.find(product => product.id === initialProduct)
+    if (!matched) return
+    opened.current = initialProduct
+    setSelectedId(initialProduct)
+    setSearchQuery("")
+    updateTypeFilter(normalizedProductType(matched))
+    try {
+      window.sessionStorage.setItem(SELECTED_PRODUCT_STORAGE_KEY, initialProduct)
+    } catch {
+      // Ignore storage write errors.
+    }
+  }, [initialProduct, data])
 
   const physicalCount = useMemo(
     () => products.filter((product) => normalizedProductType(product) === "physical").length,
@@ -153,6 +184,13 @@ export function ProductLibrary({ board, onNotify, onNavigate }: {
     () => visibleProducts.find((product) => product.id === selectedId) ?? visibleProducts[0] ?? null,
     [visibleProducts, selectedId],
   )
+
+  const activeButton = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (initialProduct && activeProduct?.id === initialProduct) {
+      activeButton.current?.scrollIntoView({ block: "nearest" })
+    }
+  }, [initialProduct, activeProduct?.id])
 
   function selectProduct(id: string) {
     setSelectedId(id)
@@ -200,7 +238,7 @@ export function ProductLibrary({ board, onNotify, onNavigate }: {
 
   const mobileSelectOptions = visibleProducts.map((product) => ({
     value: product.id,
-    label: `${product.id} · ${product.assets.length} 张素材`,
+    label: `${product.id} · ${product.assets.length} 张素材${linkedProducts.has(product.id) ? " · 广场已接单" : ""}`,
   }))
 
   return (
@@ -285,6 +323,7 @@ export function ProductLibrary({ board, onNotify, onNavigate }: {
                         <li key={product.id}>
                           <button
                             type="button"
+                            ref={active ? activeButton : undefined}
                             className="product-sidebar-item"
                             aria-current={active ? "true" : undefined}
                             onClick={() => selectProduct(product.id)}
@@ -301,7 +340,7 @@ export function ProductLibrary({ board, onNotify, onNavigate }: {
                                   <span className="product-sidebar-pending" role="img" aria-label="有待确认事项" title="有待确认事项" />
                                 )}
                               </span>
-                              <span className="product-sidebar-meta">{product.assets.length} 张素材</span>
+                              <span className="product-sidebar-meta">{product.assets.length} 张素材{linkedProducts.has(product.id) && " · 广场已接单"}</span>
                             </span>
                           </button>
                         </li>
@@ -317,7 +356,9 @@ export function ProductLibrary({ board, onNotify, onNavigate }: {
                 <ProductMaterials
                   key={activeProduct.id}
                   product={activeProduct}
+                  onOpenTask={linkedProducts.has(activeProduct.id) ? () => onOpenTask(activeProduct.id) : undefined}
                   onTrash={(item) => sendToTrash(activeProduct.id, item)}
+                  onNotify={onNotify}
                 />
               ) : (
                 <div className="empty product-library-filtered-empty">
@@ -333,18 +374,27 @@ export function ProductLibrary({ board, onNotify, onNavigate }: {
   )
 }
 
-function ProductMaterials({ product, onTrash }: {
+function ProductMaterials({ product, onTrash, onNotify, onOpenTask }: {
+  onOpenTask?: () => void
   product: Product
   onTrash: (item: Material) => Promise<void>
+  onNotify: (message: string, tone?: "success" | "warning") => void
 }) {
   const { assets } = product
   const kind = normalizedProductType(product)
   const isDigital = kind === "digital"
   const [selected, setSelected] = useState<{ id: string; position: { left: number; top: number } } | null>(null)
   const [note, setNote] = useState<"待确认" | "后续可补拍" | null>(null)
+  const [copiedLocation, setCopiedLocation] = useState(false)
+  const [manualCopy, setManualCopy] = useState("")
   const [expanded, setExpanded] = useState(false)
   const [longDescription, setLongDescription] = useState(false)
   const description = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!copiedLocation) return
+    const timer = window.setTimeout(() => setCopiedLocation(false), 1800)
+    return () => window.clearTimeout(timer)
+  }, [copiedLocation])
   useLayoutEffect(() => {
     const element = description.current
     if (!element) return
@@ -391,25 +441,51 @@ function ProductMaterials({ product, onTrash }: {
     }
   }
 
+  async function copyProductLocation() {
+    const text = `产品素材：产品素材/${product.id}/`
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedLocation(true)
+      onNotify("已复制产品定位信息")
+    } catch {
+      setManualCopy(text)
+    }
+  }
+
   return (
     <section className="product-library-group" aria-labelledby={`product-materials-${product.id}`}>
       <header className="product-library-group-header">
         <h2 className="product-library-title" id={`product-materials-${product.id}`} tabIndex={-1}>{product.id}</h2>
-        {(product.pending.length > 0 || reshoot) && (
-          <div className="product-note-actions">
-            {product.pending.length > 0 && (
-              <button type="button" aria-haspopup="dialog" onClick={() => setNote("待确认")}>
-                <CircleAlert size={15}/>待确认 <span>{product.pending.length}</span>
-              </button>
-            )}
-            {reshoot && (
-              <button type="button" aria-haspopup="dialog" onClick={() => setNote("后续可补拍")}>
-                <Camera size={15}/>后续可补拍
-              </button>
-            )}
-          </div>
-        )}
+        <div className="product-note-actions">
+          {onOpenTask && (
+            <button type="button" onClick={onOpenTask}>
+              <ArrowUpRight size={15} aria-hidden="true" />查看广场任务
+            </button>
+          )}
+          {product.pending.length > 0 && (
+            <button type="button" aria-haspopup="dialog" onClick={() => setNote("待确认")}>
+              <CircleAlert size={15}/>待确认 <span>{product.pending.length}</span>
+            </button>
+          )}
+          {reshoot && (
+            <button type="button" aria-haspopup="dialog" onClick={() => setNote("后续可补拍")}>
+              <Camera size={15}/>后续可补拍
+            </button>
+          )}
+          <button
+            type="button"
+            className="product-copy-btn"
+            aria-label={`复制产品 ${product.id} 的定位信息`}
+            title={copiedLocation ? "已复制产品定位" : "复制产品定位"}
+            onClick={() => void copyProductLocation()}
+          >
+            {copiedLocation ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+          </button>
+        </div>
       </header>
+      {manualCopy && (
+        <ManualCopyDialog title="手动复制产品定位信息" text={manualCopy} onClose={() => setManualCopy("")} />
+      )}
       {note && (
         <CoverDetailDialog title={note} subtitle={product.id} closeLabel={`关闭${note}`}
           className="product-note-dialog" onClose={() => setNote(null)}>

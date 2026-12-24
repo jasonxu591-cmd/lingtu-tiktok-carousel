@@ -195,7 +195,7 @@
   gap: 4px;
   padding: 2px 6px;
   border-radius: var(--radius-xs);
-  background: rgb(29 27 33 / 0.81);
+  background: color-mix(in srgb, var(--foreground) 81%, transparent);
   color: white;
   font-size: var(--text-xs);
   font-weight: 500;
@@ -421,7 +421,7 @@
 
 .trash-dialog::backdrop,
 .label-dialog::backdrop {
-  background: #251d3775;
+  background: color-mix(in srgb, var(--foreground) 46%, transparent);
 }
 
 .trash-dialog h2,
@@ -482,6 +482,12 @@
   border-color: var(--color-accent);
   background: var(--color-accent);
   color: var(--gray-0);
+}
+
+.label-save.outline-btn:hover:not(:disabled) {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+  color: var(--primary-foreground);
 }
 
 .label-save:focus-visible {

@@ -92,14 +92,14 @@ def existing_import(library, fingerprint):
     return None
 
 
-def save_images(stage, token, images):
+def save_images(stage, token, images, *, load=None):
     assets = []
     seen = set()
     for shared in images:
         image_id = text(shared.get("id"))
         if not image_id:
             raise HTTPException(502, "商家参考图信息不完整，请重新读取")
-        content = creative_request("reference", token, imageId=image_id).body
+        content = load(image_id) if load else creative_request("reference", token, imageId=image_id).body
         digest = hashlib.sha256(content).hexdigest()
         if digest in seen:
             continue
@@ -147,11 +147,15 @@ def write_library(stage, product, fingerprint, document, assets):
         links.append(f"[选图预览]({PREVIEW})")
     if document.strip():
         links.append(f"[商家产品文档]({MERCHANT_DOCUMENT})")
+    source_note = "灵途代做商家分享。参考图供资料核对。"
+    if any(a["use_mode"] == "商家图辅助参考" for a in assets):
+        source_note = ("灵途代做任务广场。仅用于本商品原创封面，不外传、不投稿原图。"
+                       "生图前逐张核对，裁去可辨认的人脸。无法安全裁切的图片仅供资料核对。")
     (stage / "产品素材清单.md").write_text(
         f"# {product}｜产品素材清单\n\n## 从哪开始\n\n{' · '.join(links)}\n\n"
         "## 确认与待确认\n\n## 按页面选图\n\n"
         "| 页面用途 | 款式或色款 | 首选 | 备选 | 用法 |\n| --- | --- | --- | --- | --- |\n\n"
-        "## 素材分类与来源\n\n灵途代做商家分享。参考图供资料核对。\n\n## 后续可补拍\n\n暂无\n",
+        f"## 素材分类与来源\n\n{source_note}\n\n## 后续可补拍\n\n暂无\n",
         encoding="utf-8",
     )
     if assets:
@@ -191,21 +195,28 @@ def save_merchant_product(root, token):
         stage = Path(temporary) / "product"
         stage.mkdir()
         assets = save_images(stage, token, images)
-        # Separate AI sessions can download concurrently. Serialize publication and name selection.
-        with closing(sqlite3.connect(state / "merchant-import.sqlite3", timeout=60)) as lock:
-            lock.execute("BEGIN IMMEDIATE")
-            if saved := existing_import(library, fingerprint):
-                return {"product": saved, "existing": True}
-            base_name = folder_name(product_name)
-            name, number = base_name, 2
-            while os.path.lexists(library / name):
-                name = f"{base_name} ({number})"
-                number += 1
-            if stage.name != name:
-                stage = stage.rename(stage.with_name(name))
-            write_library(stage, name, fingerprint, document, assets)
-            stage.rename(library / name)
-            return {"product": name, "existing": False}
+        return publish_product(library, state, stage, product_name, fingerprint, document, assets)
+
+
+def publish_product(library, state, stage, product_name, fingerprint, document, assets):
+    # Separate AI sessions can download concurrently. Serialize publication and name selection.
+    with closing(sqlite3.connect(state / "merchant-import.sqlite3", timeout=60)) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        if saved := existing_import(library, fingerprint):
+            return {"product": saved, "existing": True}
+        base_name = folder_name(product_name)
+        name, number = base_name, 2
+        while os.path.lexists(library / name):
+            name = f"{base_name} ({number})"
+            number += 1
+        if stage.name != name:
+            stage = stage.rename(stage.with_name(name))
+        write_library(stage, name, fingerprint, document, assets)
+        if any(a["use_mode"] == "商家图辅助参考" for a in assets):
+            subprocess.run([sys.executable, str(PREVIEW_SCRIPT.with_name("check_library.py")), str(stage)],
+                           check=True, capture_output=True, timeout=45)
+        stage.rename(library / name)
+        return {"product": name, "existing": False}
 
 
 def main():

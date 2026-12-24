@@ -73,7 +73,7 @@
 .remake-form input[type="number"] { width: 80px; }
 .remake-form input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .remake-form button[aria-pressed="true"] {
-  color: var(--color-accent);
+  color: var(--secondary-foreground);
   border-color: currentColor;
   background: var(--accent-100);
 }
@@ -172,7 +172,7 @@
 }
 .case-media, .case-details { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .case-media { background: var(--gray-100); }
-.case-media video { width: 100%; height: 100%; background: #16151a; }
+.case-media video { width: 100%; height: 100%; background: var(--media-background); }
 .case-details { border-left: 1px solid var(--gray-200); color: var(--gray-900); }
 .case-info {
   flex: 1;

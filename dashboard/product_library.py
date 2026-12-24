@@ -16,6 +16,7 @@ from urllib.parse import unquote, urlsplit
 
 
 INDEX = "AI参考图/素材索引.json"
+MERCHANT_DOCUMENT = "来源素材/商家分享/产品文档.md"
 ARCHIVED = {"archived", "superseded", "已归档", "已替换"}
 HIDDEN_MODES = {"archive_only", "仅归档", "仅预览", "选图预览"}
 IMAGE_MEDIA_TYPES = {

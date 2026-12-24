@@ -14,6 +14,8 @@
 
 把生成样片记入产品素材清单时，按[样片归档](工作流.md#样片归档)调用 `scripts/archive_sample.py`。不得手写指向任务、预览、交付目录的链接或追加二级标题。其他方式更正清单后也要运行 `scripts/check_library.py` 校验。
 
+用户要求把已完成的封面推送到灵途代做「我的封面」、向任务大厅自由投稿或按广场 FM 编号反查时，使用[灵途封面推送技能](.agents/skills/lingtu-cover-push/SKILL.md)。
+
 收到「封面合集」交接消息或 `.dashboard/cover-requests/` 下的任务文件时，使用[封面合集技能](.agents/skills/lingtu-cover-grid/SKILL.md)。
 
 收到「爆款复刻」含 `requestId` 的 JSON 复刻指令或「灵感创作」含封面编号列表的 JSON 策划指令时，使用[灵途图文策划技能](.agents/skills/lingtu-remake-planning/SKILL.md)接手并登记对应任务。

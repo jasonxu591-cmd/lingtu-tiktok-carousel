@@ -110,7 +110,7 @@
 }
 .onboarding-step[data-done="true"] .onboarding-step-marker {
   background: var(--gray-100);
-  color: var(--green-600);
+  color: var(--green-700);
 }
 
 .onboarding-step-main {
@@ -144,7 +144,7 @@
 }
 .onboarding-step[data-done="true"] .onboarding-step-status {
   background: var(--gray-100);
-  color: var(--green-600);
+  color: var(--green-700);
 }
 .onboarding-step-desc {
   color: var(--gray-600);

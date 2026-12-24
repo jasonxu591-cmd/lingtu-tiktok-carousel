@@ -1,0 +1,10 @@
+.medal {
+  --ink: color-mix(in srgb, var(--jewel), var(--brand-dark) 46%);
+  --glint: color-mix(in srgb, var(--jewel), var(--surface) 65%);
+  flex: none;
+}
+.medal[data-tier="1"] { --jewel: color-mix(in srgb, var(--brand-accent) 64%, var(--success)); }
+.medal[data-tier="2"] { --jewel: var(--brand-blue); }
+.medal[data-tier="3"] { --jewel: var(--brand-violet); }
+.medal[data-tier="4"] { --jewel: color-mix(in srgb, gold 65%, var(--warning)); }
+.medal[data-tier="5"] { --jewel: color-mix(in srgb, var(--brand-blue), var(--primary)); }

@@ -31,7 +31,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from auto_publishing import AutoPublishingService, PublishingError
-from cli_status import read_cli_authorizations, read_cli_status
+from cli_status import read_cli_authorizations, read_cli_status, read_creator_hall
+import creator_tasks
 import cover_planning
 from release_update import create_update_check
 import remake_previews
@@ -618,6 +619,19 @@ def create_app(root: Path, dist: Path, open_url: str | None = None, *, api_only:
         except OSError:
             raise HTTPException(503, "无法保存生图模型，请重试") from None
         return model_settings(spec, image_model_catalog)
+
+    hall = creator_tasks.install(app, root, index)
+
+    @app.get("/api/creator-hall")
+    def creator_hall(page: int = Query(default=1, ge=1, le=100001)):
+        result = read_creator_hall(page)
+        if result["state"] == "enabled":
+            result["tasks"] = hall.tasks(result["accountId"], result.get("productStats"))
+            if cli := os.getenv("LINGTU_LOCAL_DELIVERY_CLI"):
+                local = read_creator_hall(1, development_cli=cli)
+                result["developmentDeliveries"] = local.get("deliveries")
+                result["developmentDirectionProducts"] = local.get("directionProducts", [])
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/cli-authorizations")
     def cli_authorizations():

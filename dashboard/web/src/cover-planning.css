@@ -163,8 +163,8 @@
 }
 
 .cover-planning-enter.outline-btn:enabled:hover {
-  background: color-mix(in srgb, var(--color-accent) 88%, black);
-  border-color: color-mix(in srgb, var(--color-accent) 88%, black);
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
 }
 
 .cover-planning-enter.outline-btn:enabled:focus-visible {

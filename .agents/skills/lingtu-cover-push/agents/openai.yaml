@@ -1,0 +1,4 @@
+interface:
+  display_name: "灵途封面推送"
+  short_description: "通过任务大厅自由投稿，核对创作人并按编号找回原图"
+  default_prompt: "用 $lingtu-cover-push 核对环境、创作人账号及任务大厅商品，预览待投稿封面。"
