@@ -71,7 +71,7 @@ python3 <Skill目录>/scripts/remake_v2.py <命令> --root <资产根目录> --i
 每张图执行以下操作，封面用 `{"batch":"…","candidate":"c001"}` 定位，续写用 `{"id":"…","page":2}` 定位：
 
 1. `stage` 建立或恢复页面档案，返回 `job`、参考职责和 `mode`。生成页的旧执行器内部页码为 1，成品页码由 V2 记录。实拍页的 `mode` 为 `source-photo`，直接执行本地 `compose` 和 `review`，然后 `collect`。
-2. 按现有 CLI 工作区、[图片模型与分辨率选择](creation.md#图片模型与分辨率选择)和计费规则准备出图。给 `prepare` 传定位字段和 `cli`（绝对路径）、`env`（默认 production）、`model`、`size`、`quality`、`resolution`（默认 1K）、`maxCredits`，以及按 `stage` 参考文件路径映射的 `bindings`。每个绑定包含实际 `url`，保留可获取的 `expiresAt` 与 `mediaId`。产品素材、获准用作模型参考的成图走私有商品素材签发；仅对允许公开的参考资产走原有公开上传。局部生成需同时提供商品原图、确认首图及方案指定的前序参考。
+2. 按现有 CLI 工作区、[图片模型与分辨率选择](creation.md#图片模型与分辨率选择)和计费规则准备出图。给 `prepare` 传定位字段和 `cli`（绝对路径）、`env`（默认 production）、`model`、`size`、`quality`、`resolution`（默认 1K）、`maxCredits`，以及按 `stage` 参考文件路径映射的 `bindings`。每个绑定包含实际 `url`，保留可获取的 `expiresAt` 与 `mediaId`。广场商品按[广场原图与本人补充图](product-materials.md#广场原图与本人补充图)分别取链接。本人产品素材走私有商品素材签发；仅对允许公开的参考资产走原有公开上传。局部生成需同时提供商品原图、确认首图及方案指定的前序参考。
 3. 用 `render` 批量提交或查询。输入 `items[]`（多个已准备页面的定位字段）、`operation`（`submit`、`get` 或明确续跑的 `continue`）、`cli` 绝对路径，可选 `env` 和 `parallel`（默认 4）。需要查看单页原始诊断时，用[现有批量执行工具](remake-execution.md)针对对应 `job` 查询。批量提交遇到明确限流时按[原批次恢复规则](remake-execution.md)自动等待续跑，保留相同引用和算力上限。提交不明先查询原任务。明确失败并结算取消后，可由旧执行器在同一 job 创建新的 attempt，再运行 V2 `prepare`。已准备但未提交且链接到期时，用旧执行器 `attempt --revise-unsubmitted --revision-file`，修订文件使用该 job 的第 1 页 spec，注明原因后刷新绑定。批次边界已记录的任务查询原批次。
 4. 保存底图，实际看图后用旧执行器 `compose`、`review` 做本地叠字和 AI 逐页质检，无字页用 `{"blocks":[]}`。底图问题只返工本张，叠字问题只改排版。通过后执行 `collect`，记录结果、指纹、质检、生成信息或实拍卖点与来源。V2 状态用 `show` 查询，待复核前序页须先复核。
 

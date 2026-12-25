@@ -21,6 +21,7 @@ from fastapi import HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps
 
+from site_config import SITE, TASK_DB
 from cli_status import checked_cli, cover_directions, result_data
 import creator_delivery
 from merchant_product_import import (
@@ -36,7 +37,7 @@ def call(operation, *args, payload=None):
         raise HTTPException(503, "请安装支持任务广场创作的灵途 CLI")
     try:
         result = subprocess.run(
-            [cli, "inspiration", "hall", operation, *args, "--request-timeout", "45s", "--json"],
+            [cli, "inspiration", "hall", operation, *args, "--env", SITE, "--request-timeout", "45s", "--json"],
             input=json.dumps(payload).encode() if payload else b"", capture_output=True,
             timeout=300 if "--output-dir" in args else 60,
         )
@@ -111,7 +112,7 @@ class CreatorTasks:
     @contextmanager
     def database(self):
         self.state.mkdir(exist_ok=True)
-        db = sqlite3.connect(self.state / "creator-tasks.sqlite3", timeout=15)
+        db = sqlite3.connect(self.state / TASK_DB, timeout=15)
         db.row_factory = sqlite3.Row
         try:
             with db:

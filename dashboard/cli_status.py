@@ -1,5 +1,6 @@
 """Read local Lingtu CLI authorization and product balances."""
 
+from site_config import SITE
 import json
 import re
 import subprocess
@@ -44,7 +45,7 @@ def cli_data(cli, *args):
 
 
 def cli_result(cli, *args):
-    return run_json([cli, *args, "--request-timeout", "4s", "--json"])
+    return run_json([cli, *args, "--env", SITE, "--request-timeout", "4s", "--json"])
 
 
 def result_data(payload):

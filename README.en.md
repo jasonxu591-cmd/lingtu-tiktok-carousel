@@ -2,9 +2,9 @@
 
 [简体中文](README.md) · English
 
-**Current version V1.14** · [Download V1.14 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.14/lingtu-tiktok-carousel-V1.14.zip) · [Overview and tutorial (Chinese)](https://link2.cn/t/image-remake-workflow)
+**Current version V1.15** · [Download V1.15 ZIP (includes demo)](https://github.com/jasonxu591-cmd/lingtu-tiktok-carousel/releases/download/V1.15/lingtu-tiktok-carousel-V1.15.zip) · [Overview and tutorial (Chinese)](https://link2.cn/t/image-remake-workflow)
 
-V1.14 adds the creator task hall. Run `lingtu update` to install preview.68 or later. Creators fund sample submissions. For accepted work and revisions, copy the instructions from 待交付 to use the merchant’s reserved budget for that post. Generation pauses if funds run short. Request a top-up or explicitly approve a one-image contribution in the web app. Preview the images and copy before submitting for review.
+V1.15 lets creators combine authorized merchant originals with their own product photos without copying merchant photos into a personal library. Keep at least one order reference for delivery work. Run `lingtu update` to install preview.70 or later.
 
 Select saved examples in 爆款复刻 and click 批量复刻. Choose one product and set the number of carousels per example. With three examples and two carousels each, one request gives your agent six storyboards to plan. In 灵感创作, you can also select covers across collections and request one storyboard per cover.
 

@@ -121,6 +121,31 @@ class CreatorDeliveryTest(unittest.TestCase):
         self.assertEqual([op for op, _ in self.calls], ["generate"])
         self.assertNotIn("supplement", self.calls[0][1]["generation"])
 
+    def test_order_supplement_requires_order_image_and_capability(self):
+        (self.folder / "制作资料").mkdir(parents=True, exist_ok=True)
+        (self.folder / "制作资料/任务.json").write_text(json.dumps(dict(id=str(self.job.id), cover="cover")))
+        spec = dict(model="test", quality="auto", resolution="1k", size="3:4", maxCredits="5")
+        catalog = dict(options=[dict(spec, maxReferences=2)], billing=dict(payer="merchant", remaining=10, awaitingApproval=False))
+        sent = []
+        def service(op, **fields):
+            if op == "models":
+                return catalog
+            sent.append(fields["generation"]["references"])
+            raise HTTPException(402, "stop")
+        def attempt(refs, status):
+            params = dict(**spec, page=1, requestId=str(uuid4()), prompt="test", references=refs)
+            with self.assertRaises(HTTPException) as err:
+                produce(self.folder, service, Production(**self.job.model_dump(), action="generate", params=params))
+            self.assertEqual(err.exception.status_code, status)
+        mixed = ["cover", "mine:product:photo"]
+        attempt(mixed, 409)
+        catalog["supportsProductReferences"] = True
+        attempt(mixed[1:], 422)
+        attempt(["cover", "https://example.test"], 422)
+        attempt(mixed + ["mine:p:other"], 422)
+        attempt(mixed, 402)
+        self.assertEqual(sent, [mixed])
+
     def test_status_saves_only_this_request(self):
         request = str(uuid4())
         job = Production(**self.job.model_dump(), action="status", params={"requestId": request})

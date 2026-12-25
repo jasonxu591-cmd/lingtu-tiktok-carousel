@@ -55,6 +55,24 @@ class CreatorTaskTest(unittest.TestCase):
             raise HTTPException(503, "timeout")
         return {"id": "batch"}
 
+    def test_mixed_cover_references(self):
+        from creator_references import resolve
+        ref = dict(url="https://example.test/original", expiresAt="2099-01-01T00:00:00Z", expiresIn=3600)
+        with patch("creator_references.call", return_value=ref) as hall, \
+                patch("creator_references.checked_cli", return_value=("ready", "cli")), \
+                patch("creator_references.cli_data", return_value=dict(ref, url="https://example.test/mine")) as own:
+            data = resolve(self.root, self.name, ["SH01", "SH01"], [("p", "m"), ("p", "m")])
+            self.assertEqual([r["source"] for r in data["images"]], ["merchant", "mine"])
+            hall.assert_called_once_with("product", "cup", "--account-id", "3", "--binding", self.key,
+                                         "--reference-sha256", data["images"][0]["sha256"])
+            own.assert_called_once_with("cli", "inspiration", "products", "images", "reference-url", "p", "m")
+            hall.return_value = {}
+            with self.assertRaises(ValueError):
+                resolve(self.root, self.name, ["SH01"], [("p", "m")])
+            own.assert_called_once()
+            with self.assertRaises(ValueError):
+                resolve(self.root, self.name, ["SH99"], [])
+
     def test_cancel_keeps_linked_library_product(self):
         import json
         from creator_tasks import INDEX

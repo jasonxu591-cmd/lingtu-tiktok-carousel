@@ -50,7 +50,7 @@ python3 WORKFLOW approve-plan --job <内部目录>
 
 ## 本地素材上传
 
-用户商品图先按 [产品归档与生成参考](product-materials.md) 保存到本人产品。产品默认通过 `products images reference-url` 取得限时链接，以 role=product 的 URL 参考接入，不再重复公开上传；按产品指南检查有效期和未提交页面的更新/重新建档。产品 imageUrl 不能作为 image_urls，也不能交给 WORKFLOW asset。下述公开上传仅适用于其他独立参考素材。
+广场商品按[广场原图与本人补充图](product-materials.md#广场原图与本人补充图)混用，不复制商家图。用户自有商品图先按 [产品归档与生成参考](product-materials.md) 保存到本人产品。产品默认通过 `products images reference-url` 取得限时链接，以 role=product 的 URL 参考接入，不再重复公开上传；按产品指南检查有效期和未提交页面的更新/重新建档。产品 imageUrl 不能作为 image_urls，也不能交给 WORKFLOW asset。下述公开上传仅适用于其他独立参考素材。
 
 首次需要上传时先用 `lingtu schema inspiration images upload --json` 确认命令存在。缺少时运行包内 setup_cli.py `--ensure --capability inspiration --require-command inspiration images upload`；安装源未发布则说明原因，不猜测旧接口或换用其他产品。
 

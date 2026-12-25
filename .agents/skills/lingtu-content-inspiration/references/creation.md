@@ -49,7 +49,7 @@ lingtu inspiration tasks wait '<ref>' --request-timeout 5m --json
 
 先阅读 [拆解与策划](remake-planning.md)，执行时阅读 [批量生成、逐页验收与交付](remake-execution.md)。这些流程适用于已发布参考或本人已结算的多平台提取任务。实际查看完整参考图及用户素材，默认按页独立策划、参考图分工、内部准备算力参数、独立任务批量提交并发生成、完成立即下载与逐页质量验收；只交付真实已验收成品。
 
-用户商品图先按 [产品归档与生成参考](product-materials.md) 匹配或创建本人产品并保存私有图片。默认用 `products images reference-url <product-id> <material-id>` 获取 1 小时有效的参考链接，直接用于 image_urls，无需重复上传。私有 imageUrl 不能直接作为生图参考；独立公开素材仍可用 `lingtu inspiration images upload <file> --json` 上传，经用户选定方案及认可素材公开用途后使用。保留上传响应中的 URL，不绕过平台、不调用旧 Skill 的 API 或沿用其 Key。
+广场商品按[广场原图与本人补充图](product-materials.md#广场原图与本人补充图)混用，不复制商家图。用户自有商品图先按 [产品归档与生成参考](product-materials.md) 匹配或创建本人产品并保存私有图片。默认用 `products images reference-url <product-id> <material-id>` 获取 1 小时有效的参考链接，直接用于 image_urls，无需重复上传。私有 imageUrl 不能直接作为生图参考；独立公开素材仍可用 `lingtu inspiration images upload <file> --json` 上传，经用户选定方案及认可素材公开用途后使用。保留上传响应中的 URL，不绕过平台、不调用旧 Skill 的 API 或沿用其 Key。
 
 ## 任务恢复与计费
 
